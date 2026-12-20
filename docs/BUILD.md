@@ -27,6 +27,10 @@ The script tests the protocol and updater, runs the interface offscreen, builds 
 
 To run just the Python unit tests, use `cd macos` and `python -m unittest -v test_device test_updates`. The unit tests only need the Python standard library.
 
+## Testing the installer
+
+Run `.\tests\self-update.ps1` on Windows to build two isolated test programs. The test replaces a running program at a renamed path, checks restart and cleanup, rejects altered downloads and exercises rollback on failed startup. No hardware is involved. Both Mac build jobs run `macos/test_package.py` against the actual ZIP and check extraction, the bundle identifier, version, signature, offscreen launch and rollback.
+
 ## Publish a stable build
 
 1. Set the same release version in `windows/Ui.cs` (assembly version `X.Y.Z.0`) and `macos/updates.py` (`VERSION` tuple).

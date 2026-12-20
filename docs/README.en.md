@@ -52,4 +52,4 @@ Write the assignments and leave Knob Studio running in the tray for PC actions a
 
 Hardware profiles are interchangeable between platforms for matching layouts. Lighting is included only when selected in the editor. PC actions, scripts and API details stay in the Windows account, protected using DPAPI.
 
-At startup Knob Studio checks GitHub Releases for a newer stable build. Downloads are verified against the asset SHA-256 digest and saved in `~/Downloads/Knob Studio/vX.Y.Z/`. Quit the old version and replace it manually. Downloaded files are never launched automatically.
+At startup Knob Studio checks GitHub Releases for a newer stable build. Downloads are verified against the asset SHA-256 digest and saved in `~/Downloads/Knob Studio/vX.Y.Z/`. When a verified newer build is ready, click **Update to …** at the top of the editor or in the Windows tray menu. Finish or discard pending edits first. The app replaces itself in its original location and restarts. If the destination is read-only, use the downloaded copy manually. On versions earlier than 2.6, install the new release manually once to get the update button.
