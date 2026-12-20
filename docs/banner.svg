@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1160 310" width="1160" height="310" role="img" aria-labelledby="title">
+  <title id="title">Knob Studio — USB macropad editor for Windows and macOS</title>
+  <defs>
+    <linearGradient id="panel" x1="0" x2="1" y1="0" y2="0.5">
+      <stop stop-color="#101318"/><stop offset="1" stop-color="#18222b"/>
+    </linearGradient>
+    <linearGradient id="cap" x2="0.2" y2="1">
+      <stop stop-color="#424c5d"/><stop offset="1" stop-color="#242b37"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#41ecba" stop-opacity=".21"/><stop offset="1" stop-color="#41ecba" stop-opacity="0"/></radialGradient>
+    <pattern id="grid" width="21" height="21" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#556779"/></pattern>
+    <g id="key">
+      <rect width="72" height="69" rx="12" fill="#0c1018"/>
+      <rect x="3" y="2" width="66" height="60" rx="10" fill="url(#cap)" stroke="#4c5768"/>
+    </g>
+    <g id="dial">
+      <circle r="51" fill="#0c1018" stroke="#667487"/>
+      <circle r="45" fill="none" stroke="#b3c2d0" stroke-dasharray="1.5 6.35" stroke-width="3"/>
+      <circle r="38" fill="url(#cap)" stroke="#718195"/>
+      <rect x="-2.5" y="-35" width="5" height="15" rx="2.5" fill="#77ebc8"/>
+    </g>
+  </defs>
+  <rect width="1160" height="310" rx="22" fill="url(#panel)"/>
+  <rect x="560" y="12" width="582" height="284" fill="url(#grid)" opacity=".55"/>
+  <ellipse cx="872" cy="155" rx="288" ry="155" fill="url(#glow)"/>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <g transform="translate(60 86)">
+      <rect width="64" height="64" rx="19" fill="#73e6c1"/>
+      <circle cx="32" cy="32" r="17" fill="none" stroke="#102c28" stroke-width="5"/>
+      <path d="M32 32L43 18" stroke-linecap="round" stroke="#102c28" stroke-width="6"/>
+    </g>
+    <text x="146" y="141" fill="#f3f6fa" font-size="63" font-weight="700" letter-spacing="-2">Knob Studio</text>
+    <text x="62" y="199" fill="#aebcca" font-size="25">USB macropad editor</text>
+    <text x="64" y="243" fill="#73e6c1" font-size="15" font-weight="600" letter-spacing="2">WINDOWS   ·   macOS      /      RU + EN</text>
+    <g transform="translate(628 30) rotate(-4 230 125)">
+      <rect width="458" height="248" y="9" rx="28" fill="#0e1016"/>
+      <rect width="458" height="248" rx="28" fill="#202630" stroke="#616c7a" stroke-width="2"/>
+      <path d="M322 20V228" stroke="#10161e" stroke-width="2"/>
+      <use xlink:href="#key" x="19" y="18"/>
+      <use xlink:href="#key" x="94" y="18"/>
+      <use xlink:href="#key" x="169" y="18"/>
+      <use xlink:href="#key" x="244" y="18"/>
+      <use xlink:href="#key" x="19" y="90"/>
+      <use xlink:href="#key" x="94" y="90"/>
+      <use xlink:href="#key" x="169" y="90"/>
+      <use xlink:href="#key" x="244" y="90"/>
+      <use xlink:href="#key" x="19" y="162"/>
+      <use xlink:href="#key" x="94" y="162"/>
+      <use xlink:href="#key" x="169" y="162"/>
+      <use xlink:href="#key" x="244" y="162"/>
+      <rect x="22" y="92" width="66" height="60" rx="10" fill="#73e6c1"/>
+      <g text-anchor="middle" fill="#e2e8f3" font-weight="600" font-size="18">
+        <text x="55" y="56">1</text>
+        <text x="130" y="56">2</text>
+        <text x="205" y="56">3</text>
+        <text x="280" y="56">4</text>
+        <text x="55" y="128" fill="#112d27">▶</text>
+        <text x="130" y="128">Ⅱ</text>
+        <text x="205" y="128">■</text>
+        <text x="280" y="128">●</text>
+        <text x="55" y="200">F1</text>
+        <text x="130" y="200">F2</text>
+        <text x="205" y="200">F3</text>
+        <text x="280" y="200">F4</text>
+      </g>
+      <use xlink:href="#dial" transform="translate(389 68) rotate(34)"/>
+      <use xlink:href="#dial" transform="translate(389 181) rotate(-34)"/>
+    </g>
+  </g>
+</svg>

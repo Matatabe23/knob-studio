@@ -1,0 +1,22 @@
+name: Контроллер или ошибка / Device or bug report
+description: Сообщите о несовместимости или проблеме в приложении.
+body:
+  - type: input
+    id: platform
+    attributes:
+      label: Система и версия Knob Studio / OS and app version
+      placeholder: Windows 11, Knob Studio 2.4.0
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Клавиши, ручки и USB VID/PID / Keys, knobs and USB ID
+      placeholder: 12 + 2, 1189:8840
+  - type: textarea
+    id: problem
+    attributes:
+      label: Шаги, ожидаемый результат и что произошло / Steps, expected and actual behavior
+      description: Удалите токены, личные данные и адреса VPN. Remove tokens, personal information and VPN URLs.
+    validations:
+      required: true
