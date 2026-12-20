@@ -1,0 +1,13 @@
+dist/
+build/
+*.spec
+*.exe
+*.knob
+__pycache__/
+.venv/
+.DS_Store
+.env*
+*.p12
+*.mobileprovision
+.vscode/
+.idea/

@@ -1,0 +1,420 @@
+"""Knob Studio for macOS. Hardware assignments only."""
+import sys
+from pathlib import Path
+from PySide6.QtCore import QSettings, QThread, Signal, Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+    QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+from device import Action, DeviceError, IDS, MEDIA, MOUSE, communicate, load_profile, dump_profile
+
+KEYS = {i + 4: chr(65+i) for i in range(26)}
+KEYS.update(enumerate('1234567890', 30))
+KEYS.update(enumerate(['Return','Esc','Backspace','Tab','Space','-','=','[',']','\\','#',';',"'",
+                      chr(96),',','.','/','Caps Lock'], 40))
+KEYS.update(enumerate(['Print','Scroll Lock','Pause','Insert','Home','PgUp','Delete','End',
+                      'PgDn','→','←','↓','↑','Num Lock','Num /','Num *','Num −','Num +',
+                      'Num Enter'] + ['Num '+c for c in '1234567890.'], 70))
+for n in range(12):
+    KEYS[n+58], KEYS[n+104] = 'F'+str(n+1), 'F'+str(n+13)
+MODS = ['Ctrl', 'Shift', '⌥', '⌘', 'R Ctrl', 'R Shift', 'R ⌥', 'R ⌘']
+
+STYLE = """
+QWidget {background:#12151b;color:#eff4fa;font:14px 'Helvetica Neue'}
+QFrame#card, QFrame#card QLabel, QTabWidget::pane {background:#1b1f27;border-radius:15px}
+QLabel#logo {font-size:24px;font-weight:bold}
+QLabel#value {font-size:18px;color:#76e6c1;font-weight:bold}
+QLabel#hint {color:#b4bfce}
+QPushButton, QComboBox, QSpinBox, QTabBar::tab {
+ background:#2b303b;border:1px solid #353d49;padding:9px 10px;border-radius:7px}
+QTabBar::tab {padding:8px 7px;margin:2px}
+QPushButton:hover {background:#3a424e}
+QPushButton:checked, QPushButton#primary, QTabBar::tab:selected {
+ background:#78e6c2;color:#0f3027;font-weight:bold}
+QPushButton:disabled {background:#242932;color:#717d8c}
+QPushButton#cap {font-size:16px;font-weight:bold;border-bottom:4px solid #111419}
+QPushButton[dirty="true"] {border:1px solid #fac873}
+QComboBox QAbstractItemView {background:#262a34;selection-background-color:#376758}
+"""
+
+
+def chord(value):
+    parts = [name for i, name in enumerate(MODS) if value & (256 << i)]
+    if value & 255:
+        parts.append(KEYS.get(value & 255, str(value & 255)))
+    return '+'.join(parts) or '—'
+
+
+def button(text, fn):
+    b = QPushButton(text)
+    b.clicked.connect(lambda checked=False: fn())
+    return b
+
+
+def stack(layout, *items):
+    for w in items:
+        if isinstance(w, (QHBoxLayout, QVBoxLayout, QGridLayout)):
+            layout.addLayout(w)
+        else:
+            layout.addWidget(w)
+    return layout
+
+
+def row(*items):
+    return stack(QHBoxLayout(), *items)
+
+
+class Worker(QThread):
+    result = Signal(object, str)
+
+    def __init__(self, base, plan):
+        super().__init__()
+        self.base, self.plan = base, plan
+
+    def run(self):
+        try:
+            self.result.emit(communicate(self.base, self.plan), '')
+        except DeviceError as exc:
+            self.result.emit(None, str(exc))
+        except Exception:
+            self.result.emit(None, 'usb')
+
+
+class Studio(QMainWindow):
+    def __init__(self, demo=False):
+        super().__init__()
+        self.setWindowTitle("Knob Studio")
+        self.resize(1140, 715)
+        self.settings = QSettings("KnobStudio", "MiniKeyboard")
+        self.en = self.settings.value('language', 'ru') == 'en'
+        self.base, self.plan, self.layer, self.key = {}, {}, 1, 1
+        self.job = None
+        self.status = ''
+        self.make_ui()
+        if not demo:
+            QTimer.singleShot(0, self.read_device)
+
+    def t(self, ru, en):
+        return en if self.en else ru
+
+    def label(self, text, style='hint'):
+        widget = QLabel(text)
+        widget.setObjectName(style)
+        widget.setWordWrap(True)
+        return widget
+
+    @property
+    def slot(self):
+        return self.layer, self.key
+
+    def make_ui(self):
+        t = self.t
+        self.media = dict(zip(MEDIA, t(
+            "Громче|Тише|Без звука|Пуск / пауза|Пред. трек|След. трек|Стоп|Яркость +|Яркость −|Калькулятор|Компьютер|Почта|Домой|Назад|Вперёд|Обновить|Бас +|Бас −|Высокие +|Высокие −",
+            "Volume up|Volume down|Mute|Play / pause|Previous|Next|Stop|Brighter|Dimmer|Calculator|Computer|Email|Home|Back|Forward|Refresh|Bass +|Bass −|Treble +|Treble −").split('|')))
+        self.mouse = dict(zip(MOUSE, t(
+            "Левая кнопка|Правая кнопка|Средняя кнопка|Вверх|Вниз|Ctrl + вверх|Ctrl + вниз|Shift + вверх|Shift + вниз|Alt + вверх|Alt + вниз",
+            "Left click|Right click|Middle click|Scroll up|Scroll down|Ctrl + up|Ctrl + down|Shift + up|Shift + down|Alt + up|Alt + down").split('|')))
+        self.modes = t("Выключить|Постоянный свет|Волна|Двойная волна|При нажатии|Белый свет",
+                       "Off|Steady|Ripple|Double ripple|On press|White light").split('|')
+        root = QWidget()
+        self.setCentralWidget(root)
+        main = QVBoxLayout(root)
+        main.setContentsMargins(24,22,24,22)
+        main.setSpacing(18)
+        header = row(self.label("Knob Studio", "logo"))
+        header.addStretch()
+        stack(header, button(t("Открыть профиль","Open profile"),self.open_file),
+              button(t("Сохранить в файл","Save profile"),self.save_file),
+              button("RU" if self.en else "EN", self.language))
+        main.addLayout(header)
+        content = QHBoxLayout()
+        main.addLayout(content, 1)
+        left, right = QFrame(), QFrame()
+        for panel in [left,right]:
+            panel.setObjectName("card")
+        content.addWidget(left, 6)
+        content.addWidget(right, 5)
+        l = QVBoxLayout(left)
+        l.setContentsMargins(19,22,19,22)
+        top = row(self.label("Mini Keyboard  12 + 2","value"))
+        top.addStretch()
+        top.addWidget(QLabel(t("Слой","Layer")))
+        self.layers = []
+        for n in (1,2,3):
+            b = button(str(n),lambda n=n:self.select(n,self.key))
+            b.setCheckable(True)
+            top.addWidget(b)
+            self.layers.append(b)
+        l.addLayout(top)
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        l.addLayout(grid, 1)
+        self.controls = {}
+        for k in IDS:
+            b = button("",lambda k=k:self.select(self.layer,k))
+            self.controls[k] = b
+            b.setCheckable(True)
+            if k < 16:
+                b.setObjectName('cap')
+                b.setMinimumSize(104,76)
+                grid.addWidget(b,(k-1)//4,(k-1)%4)
+        for i in range(2):
+            l.addLayout(row(QLabel('K'+str(i+1)),*[self.controls[j] for j in range(16+3*i,19+3*i)]))
+        l.addWidget(self.label(t("↶ Влево     ● Нажатие     ↷ Вправо","↶ Turn left     ● Press     ↷ Turn right")))
+        r = QVBoxLayout(right)
+        r.setContentsMargins(18,18,18,18)
+        self.title = self.label("",'value')
+        self.preview = self.label("")
+        self.tabs = QTabWidget()
+        stack(r,self.title,self.preview,self.tabs)
+        self.make_tabs()
+        r.addWidget(button(t("Вернуть назначение","Revert assignment"),self.revert))
+        self.footer = self.label('')
+        self.apply = button(t("Записать в память","Write to device"),self.write_device)
+        self.apply.setObjectName('primary')
+        self.undo = button(t("Отменить правки","Discard edits"),self.discard)
+        bottom = row(self.footer,button(t("Считать по USB","Read USB"),self.read_device),self.undo,self.apply)
+        bottom.setStretch(0,1)
+        main.addLayout(bottom)
+        self.select(self.layer,self.key)
+
+    def make_tabs(self):
+        t = self.t
+        def tab(name):
+            view = QWidget()
+            self.tabs.addTab(view,name)
+            return QVBoxLayout(view)
+        keyboard = tab(t("Клавиши","Keys"))
+        self.key_choice = QComboBox()
+        for k,label in KEYS.items():
+            self.key_choice.addItem(label,k)
+        self.modifiers = []
+        for label in MODS[:4]:
+            b = QPushButton(label)
+            b.setCheckable(True)
+            self.modifiers.append(b)
+        self.delay = QSpinBox()
+        self.delay.setRange(0,6000)
+        self.delay.setSuffix(t(' мс',' ms'))
+        stack(keyboard,self.key_choice,row(*self.modifiers),
+              button(t("Назначить сочетание","Assign shortcut"),self.assign_key),
+              self.label(t("Макрос до 18 шагов","Macro up to 18 steps")),
+              row(button(t("Добавить шаг","Append step"),self.append_step),
+                  button(t("Удалить шаг","Remove last"),self.pop_step)),
+              row(QLabel(t("Интервал","Delay")),self.delay),
+              button(t("Отключить кнопку","Disable control"),lambda:self.set_action(Action(1,(0,)))))
+        self.delay.valueChanged.connect(self.change_delay)
+        keyboard.addStretch()
+        for kind,name,options in [(2,t("Медиа","Media"),self.media),(3,t("Мышь","Mouse"),self.mouse)]:
+            v = tab(name)
+            grid = QGridLayout()
+            for i,(code,label) in enumerate(options.items()):
+                b = button(label,lambda k=kind,x=code:self.set_action(Action(k,(x,))))
+                grid.addWidget(b,i//2,i%2)
+            v.addLayout(grid)
+            v.addStretch()
+        lighting = tab(t("Подсветка","Lighting"))
+        self.mode,self.color = QComboBox(),QComboBox()
+        self.mode.addItems(self.modes)
+        self.color.addItems(t("Красный|Оранжевый|Жёлтый|Зелёный|Голубой|Синий|Фиолетовый",
+                              "Red|Orange|Yellow|Green|Cyan|Blue|Purple").split('|'))
+        stack(lighting,self.label(t("Для всего слоя","Applies to the entire layer")),self.mode,self.color,
+              button(t("Назначить слою","Set layer lighting"),self.set_led),
+              self.label(t("Устройство не сообщает текущую подсветку. Проверьте её после записи.",
+                           "Lighting cannot be read back. Check the effect after writing.")))
+        lighting.addStretch()
+
+    def language(self):
+        self.en = not self.en
+        self.settings.setValue('language','en' if self.en else 'ru')
+        self.make_ui()
+
+    def describe(self,a):
+        if not a:
+            return '—'
+        if a.kind == 1:
+            return ' → '.join(map(chord,a.values))
+        if a.kind == 8:
+            return self.modes[a.values[0]&15]
+        return {2:self.media,3:self.mouse}.get(a.kind,{}).get(a.values[0],'—' if not a.values[0] else 'HID')
+
+    def select(self,layer,key):
+        self.layer,self.key = layer,key
+        a = self.plan.get(self.slot)
+        self.tabs.setCurrentIndex({2:1,3:2}.get(a.kind if a else 1,0))
+        v = a.values[-1] if a and a.kind == 1 else 4
+        self.key_choice.setCurrentIndex(max(0,self.key_choice.findData(v&255)))
+        for i,b in enumerate(self.modifiers):
+            b.setChecked(bool(v & (256 << i)))
+        self.delay.blockSignals(True)
+        self.delay.setValue(a.delay if a else 0)
+        self.delay.blockSignals(False)
+        led = self.plan.get((layer,0))
+        color = led.values[0] if led else 0
+        self.mode.setCurrentIndex(color&15)
+        self.color.setCurrentIndex(max(0,(color>>4)-1))
+        self.update_ui()
+
+    def changes(self):
+        return [s for s,a in self.plan.items() if self.base.get(s) != a]
+
+    def update_ui(self):
+        t = self.t
+        pending = self.changes()
+        for n,b in enumerate(self.layers,1):
+            b.setChecked(n==self.layer)
+            b.setText(str(n)+(' •' if any(s[0]==n for s in pending) else ''))
+        for k,b in self.controls.items():
+            s = self.layer,k
+            label = self.describe(self.plan.get(s))
+            short = label if len(label)<=9 else label[:8]+'…'
+            b.setText((f'{k:02}\n' if k<16 else ('↶ ','● ','↷ ')[(k-16)%3])+short)
+            b.setToolTip(label)
+            b.setChecked(k==self.key)
+            b.setProperty('dirty',s in pending)
+            b.style().unpolish(b)
+            b.style().polish(b)
+        k = self.key
+        self.title.setText(t('Клавиша ','Key ')+str(k) if k<16 else
+                           'K'+str(1+(k-16)//3)+' · '+t('Влево|Нажатие|Вправо','Left|Press|Right').split('|')[(k-16)%3])
+        self.preview.setText(self.describe(self.plan.get(self.slot)))
+        self.apply.setEnabled(bool(pending and self.base))
+        self.undo.setEnabled(bool(pending))
+        self.footer.setText(self.status + (t("  •  Правок ","  •  Edits ")+str(len(pending)) if pending else ''))
+
+    def key_code(self):
+        return self.key_choice.currentData() + sum(256<<i for i,b in enumerate(self.modifiers) if b.isChecked())
+
+    def assign_key(self):
+        self.set_action(Action(1,(self.key_code(),),self.delay.value()))
+
+    def set_action(self,act):
+        self.plan[self.slot] = act
+        self.update_ui()
+
+    def change_delay(self,n):
+        a = self.plan.get(self.slot)
+        if a and a.kind==1:
+            self.set_action(Action(1,a.values,n))
+
+    def append_step(self):
+        a = self.plan.get(self.slot)
+        seq = a.values if a and a.kind==1 and a.values!=(0,) else ()
+        if len(seq)<18:
+            self.set_action(Action(1,seq+(self.key_code(),),self.delay.value()))
+
+    def pop_step(self):
+        a = self.plan.get(self.slot)
+        if a and a.kind==1:
+            self.set_action(Action(1,a.values[:-1] or (0,),self.delay.value()))
+
+    def set_led(self):
+        mode = self.mode.currentIndex()
+        value = mode if mode in (0,5) else mode+(1+self.color.currentIndex())*16
+        self.plan[self.layer,0] = Action(8,(value,))
+        self.update_ui()
+
+    def revert(self):
+        if self.slot in self.base:
+            self.plan[self.slot] = self.base[self.slot]
+        else:
+            self.plan.pop(self.slot,None)
+        self.select(*self.slot)
+
+    def ask(self,text):
+        return QMessageBox.question(self,'Knob Studio',text,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+
+    def discard(self):
+        if self.ask(self.t("Отменить все правки?","Discard all edits?")):
+            self.plan = self.base.copy()
+            self.select(*self.slot)
+
+    def open_file(self):
+        path,_ = QFileDialog.getOpenFileName(self,'Knob Studio','','Knob Studio (*.knob)')
+        if not path:
+            return
+        try:
+            if Path(path).stat().st_size>40000:
+                raise ValueError()
+            imported = load_profile(Path(path).read_text(encoding='utf-8-sig'))
+            if self.changes() and not self.ask(self.t("Заменить правки?","Replace edits?")):
+                return
+            self.plan = {**self.base,**imported}
+            self.select(*self.slot)
+        except (ValueError,OSError,DeviceError):
+            QMessageBox.warning(self,'Knob Studio',self.t('Ошибка профиля','Invalid profile'))
+
+    def save_file(self):
+        try:
+            data = dump_profile(self.plan)
+            path,_ = QFileDialog.getSaveFileName(self,'Knob Studio','Mini Keyboard.knob','Knob Studio (*.knob)')
+            if path:
+                Path(path).write_text(data,encoding='utf-8')
+        except (OSError,DeviceError):
+            QMessageBox.warning(self,'Knob Studio',self.t('Не удалось сохранить профиль','Could not save profile'))
+
+    def read_device(self):
+        self.start_job(False)
+
+    def write_device(self):
+        if self.base and self.ask(self.t('Записать правки в контроллер?','Write edits to the pad?')):
+            self.start_job(True)
+
+    def start_job(self,writing):
+        if self.job:
+            return
+        self.writing = writing
+        self.pending = {s:self.plan[s] for s in self.changes()}
+        self.status = self.t('Обмен по USB…','USB in progress…')
+        self.update_ui()
+        self.centralWidget().setEnabled(False)
+        self.job = Worker(self.base.copy(),self.plan.copy() if writing else None)
+        self.job.result.connect(self.finish)
+        self.job.start()
+
+    def finish(self,layout,error):
+        self.job.wait()
+        self.job.deleteLater()
+        self.job = None
+        self.centralWidget().setEnabled(True)
+        t = self.t
+        if error:
+            self.status = {'missing':t("Подключите Mini Keyboard и нажмите «Считать по USB»","Connect the pad and click Read USB"),
+                'multiple':t('Оставьте один контроллер','Connect only one pad'),
+                'model':t('Требуется модель 12 + 2','Incompatible model'),
+                'conflict':t('Назначения изменились. Считайте заново.','Device changed. Read again.'),
+                'verify':t('Запись не подтверждена. Считайте заново.','Verification failed. Read again.')
+            }.get(error,t('Ошибка USB. Проверьте доступ и кабель.','USB error. Check permissions and cable.'))
+            if self.writing:
+                QMessageBox.warning(self,'Knob Studio',self.status)
+        else:
+            self.base = layout
+            self.plan = layout.copy()
+            if not self.writing:
+                self.plan.update(self.pending)
+            self.status = t("Считаны три слоя","Three layers loaded") if not self.writing else t("Запись завершена","Write complete")
+        self.select(*self.slot)
+
+    def closeEvent(self,event):
+        if self.job or (self.changes() and not self.ask(self.t("Закрыть без сохранения?","Discard edits and quit?"))):
+            event.ignore()
+        else:
+            event.accept()
+
+
+if __name__ == '__main__':
+    app = QApplication(sys.argv)
+    app.setStyle('Fusion')
+    app.setStyleSheet(STYLE)
+    smoke = '--smoke' in sys.argv
+    window = Studio(smoke)
+    window.show()
+    if smoke:
+        import hid
+        window.select(3, 21)
+        window.assign_key()
+        window.append_step()
+        assert len(window.plan[3,21].values) == 2
+        app.processEvents()
+        sys.exit(0)
+    sys.exit(app.exec())

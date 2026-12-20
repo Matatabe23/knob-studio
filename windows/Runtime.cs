@@ -1,0 +1,152 @@
+using System;
+using System.IO;
+using System.ComponentModel;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Interop;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Forms=System.Windows.Forms;
+using Microsoft.Win32;
+
+class LocalStore {
+ const string key=@"HKEY_CURRENT_USER\Software\KnobStudio";
+ public static byte[] Encode(Layout all){
+  var data=all.LocalKeys().Select(p=>new Entry{Key=p,Code=all.At(p).Codes[0],Action=all.At(p).Pc}).ToArray();
+  var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=4000000}.Serialize(data));
+  return ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser);
+ }
+ public class Entry{public int Key,Code;public PcAction Action;}
+ public static Layout Decode(byte[] protectedData){
+  var result=new Layout();if(protectedData==null)return result;
+  string json=Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedData,null,DataProtectionScope.CurrentUser));
+  var list=new JavaScriptSerializer{MaxJsonLength=4000000,RecursionLimit=10}.Deserialize<Entry[]>(json);
+  if(list.Length>54)throw new InvalidDataException();
+  foreach(var item in list){
+   if(!result.Positions().Contains(item.Key)||!Layout.Triggers().Contains(item.Code))throw new InvalidDataException();
+   item.Action.Validate();result.Map[item.Key/100,item.Key%100]=Binding.Local(item.Code,item.Action);
+  }
+  return result;
+ }
+ public static Layout Load(){return Decode(Registry.GetValue(key,"Commands",null) as byte[]);}
+ public static void Save(byte[] data){Registry.SetValue(key,"Commands",data,RegistryValueKind.Binary);}
+}
+partial class Studio {
+ [DllImport("user32.dll",SetLastError=true)] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mod,uint key);
+ [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
+ IntPtr win;
+ Dictionary<int,PcAction> listening=new Dictionary<int,PcAction>();
+ Dictionary<int,DateTime> last=new Dictionary<int,DateTime>();
+ HashSet<int> running=new HashSet<int>();
+ Forms.NotifyIcon tray;
+ bool paused,editing;
+ DateTime lastVpn;
+ void SetupBackground(){
+  SourceInitialized+=delegate{
+   win=new WindowInteropHelper(this).Handle;HwndSource.FromHwnd(win).AddHook(Hotkey);
+   StartVolume();
+   tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location),Text="Knob Studio",Visible=true};
+   tray.DoubleClick+=delegate{Restore();};
+   TrayMenu();
+  };
+  Closed+=delegate{StopListening();if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}};
+ }
+ void TrayMenu(){
+  if(tray==null)return;
+  var menu=new Forms.ContextMenuStrip();
+  menu.Items.Add(T("Открыть Knob Studio","Open Knob Studio"),null,delegate{Restore();});
+  menu.Items.Add(T("Настройки запуска","Startup settings"),null,delegate{Restore();StartupSettings();});
+  menu.Items.Add(paused?T("Включить команды ПК","Resume PC actions"):T("Приостановить команды ПК","Pause PC actions"),null,delegate{PauseCommands();});
+  menu.Items.Add(T("Выход","Exit"),null,delegate{Restore();Close();});
+  var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;if(old!=null)old.Dispose();
+ }
+ void PauseCommands(){paused=!paused;RefreshKeys();TrayMenu();Draw();}
+ void Restore(){StopClicker();Show();WindowState=WindowState.Normal;Activate();}
+ void ToTray(){
+  if(tray==null)return;
+  record=false;Draw();Hide();
+  tray.ShowBalloonTip(2200,"Knob Studio",T("Дважды нажмите значок в трее, чтобы открыть окно.","Double-click the tray icon to reopen."),Forms.ToolTipIcon.Info);
+ }
+ static uint OsMods(int code){
+  int m=code>>8;return (uint)(0x4000|((m&1)<<1)|((m&2)<<1)|((m&4)>>2));
+ }
+ bool Register(int code){return RegisterHotKey(win,code,OsMods(code),(uint)(124+(code&255)-104));}
+ void StopListening(){StopClicker();foreach(int code in listening.Keys)UnregisterHotKey(win,code);listening.Clear();}
+ bool CanUse(int code){
+  if(listening.ContainsKey(code)||win==IntPtr.Zero)return true;
+  if(!Register(code))return false;
+  UnregisterHotKey(win,code);return true;
+ }
+ void RefreshKeys(){
+  StopListening();
+  if(!connected||paused||win==IntPtr.Zero)return;
+  var failed=new List<string>();
+  foreach(int pos in baseMap.LocalKeys()){
+   var a=baseMap.At(pos);int code=a.Codes[0];
+   if(!baseMap.Used(code,pos)&&Register(code))listening.Add(code,a.Pc);
+   else failed.Add(Chord(code));
+  }
+  if(failed.Count>0)Notify(T("Сочетание занято","Shortcut busy"),string.Join(", ",failed.ToArray()),true);
+ }
+ IntPtr Hotkey(IntPtr h,int message,IntPtr wp,IntPtr lp,ref bool handled){
+  if(message!=0x312)return IntPtr.Zero;
+  if(wp.ToInt32()==EscapeClicker){StopClicker();handled=true;return IntPtr.Zero;}
+  int code=wp.ToInt32();PcAction action;
+  if(!listening.TryGetValue(code,out action))return IntPtr.Zero;
+  handled=true;
+  if(!busy&&!record&&!paused&&connected&&!editing&&IsEnabled)
+   DispatchAction(code,action);
+  return IntPtr.Zero;
+ }
+ void Notify(string title,string text,bool error){
+  if(tray==null)return;
+  if(string.IsNullOrWhiteSpace(text))text=T("Выполнено","Done");
+  tray.ShowBalloonTip(3500,title,text.Length>220?text.Substring(0,220)+"…":text,error?Forms.ToolTipIcon.Warning:Forms.ToolTipIcon.Info);
+ }
+ string Failure(Exception e){
+  if(e is FileNotFoundException)return T("Приложение или файл не найден. Проверьте путь и установку.","Application or file missing. Check the path and installation.");
+  if(e is WebException)return T("Не удалось получить ответ API. Проверьте адрес и соединение.","No API response. Check the URL and connection.")+"  "+((WebException)e).Status;
+  if(e is InvalidDataException||e is InvalidOperationException)return T("Проверьте JSON, размер ответа и путь к полю.","Check JSON, response size and field path.");
+  if(e is FormatException)return T("Проверьте параметры команды. ","Check action parameters. ")+e.Message;
+  if(e is ApplicationException)return e.Message;
+  if(e is Win32Exception)return T("Ошибка запуска Windows. Код ","Windows launch error ")+((Win32Exception)e).NativeErrorCode;
+  return T("Проверьте параметры, права доступа и формат ответа.","Check settings, permissions and response format.");
+ }
+ async void DispatchAction(int code,PcAction a){
+  if(a.Kind=="click"){ToggleClicker(code,a);return;}
+  DateTime now=DateTime.UtcNow;
+  bool vpn=a.Kind=="happ"||a.Kind=="flow"&&a.Body.ToUpperInvariant().Contains("HAPP ");
+  if(running.Contains(code)||running.Count>=5||last.ContainsKey(code)&&(now-last[code]).TotalMilliseconds<450||vpn&&(now-lastVpn).TotalSeconds<3)return;
+  if(vpn)lastVpn=now;
+  running.Add(code);last[code]=now;
+  try{
+   string result=await Task.Run(()=>a.Run(eng));
+   if(a.Kind=="api"&&string.IsNullOrEmpty(a.Field))result=result.Split(' ')[0]+" "+result.Split(' ')[1];
+   if(a.Kind!="app")Notify(a.Title,result,false);
+  }catch(Exception e){Notify(a.Title,Failure(e),true);}
+  finally{running.Remove(code);}
+ }
+ void Assign(PcAction a){
+  try{a.Validate();}catch(Exception e){Tell(Failure(e),true);return;}
+  int pos=layer*100+id;
+  int code=Current!=null&&Current.Pc!=null?Current.Codes[0]:0;
+  if(code==0||map.Used(code,pos)||!CanUse(code))
+   code=Layout.Triggers().FirstOrDefault(n=>!map.Used(n,pos)&&!baseMap.Used(n,pos)&&CanUse(n));
+  if(code==0){Tell(T("Нет свободных сочетаний F13–F24.","No available F13–F24 shortcuts."),true);return;}
+  tab=4;Set(Binding.Local(code,a));
+ }
+ bool CheckAssigned(){
+  foreach(int pos in map.LocalKeys()){
+   var a=map.At(pos);int code=a.Codes[0];
+   if(map.Used(code,pos)||!CanUse(code)){
+    Tell(T("Сочетание уже занято. Откройте команду и назначьте её повторно. ","Shortcut already in use. Open and reassign the action. ")+a.Pc.Title+"   ·   "+Chord(code),true);return false;
+   }
+  }
+  return true;
+ }
+}
