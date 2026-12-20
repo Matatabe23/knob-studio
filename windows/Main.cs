@@ -168,6 +168,8 @@ partial class Studio{
    SetProcessDPIAware();
    System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
    System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall=false;
+   bool restarted=args.Length>0&&args[0]=="--updated";
+   if(restarted&&!Updater.CompleteRestart(args))return;
    bool first;
    using(var gate=new System.Threading.Mutex(true,@"Local\KnobStudio.MiniKeyboard.12x2.v2",out first)){
     if(!first){
@@ -175,7 +177,9 @@ partial class Studio{
       MessageBox.Show("Knob Studio уже работает. Откройте её из трея.\nKnob Studio is already running. Check the tray.","Knob Studio");
      return;
     }
-    new Studio(false).RunStudio();
+    var studio=new Studio(false);
+    if(restarted)studio.inTray=false;
+    studio.RunStudio();
    }
   }catch(Exception e){
    MessageBox.Show("Не удалось продолжить работу. Перезапустите приложение.\nPlease restart the app.\n\n"+e.Message,"Knob Studio",MessageBoxButton.OK,MessageBoxImage.Error);

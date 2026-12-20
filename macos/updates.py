@@ -1,4 +1,11 @@
-"""Download a newer stable build without executing it."""
+"""Download a stable build. Replacement only happens on an explicit update click."""
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import uuid
+from typing import NamedTuple
 import hashlib
 import json
 from pathlib import Path
@@ -9,7 +16,7 @@ import tempfile
 from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, HTTPSHandler, Request
 
-VERSION = (2, 5, 0)
+VERSION = (2, 6, 0)
 REPO = "Matatabe23/knob-studio"
 
 
@@ -44,7 +51,13 @@ def matches(path, asset):
                 'sha256:'+hashlib.file_digest(f, 'sha256').hexdigest() == asset['digest'])
 
 
-def download(root, fetch, arch, current=VERSION):
+class Package(NamedTuple):
+    path: Path
+    tag: str
+    asset: dict
+
+
+def download(root, fetch, arch, current=VERSION, details=False):
     with fetch(f'https://api.github.com/repos/{REPO}/releases/latest') as response:
         data = response.read(1048577)
         if len(data) > 1048576:
@@ -59,7 +72,7 @@ def download(root, fetch, arch, current=VERSION):
     target = folder / asset['name']
     if target.exists():
         if matches(target, asset):
-            return target
+            return Package(target, tag, asset) if details else target
         raise ValueError('Existing file differs')
     url = f'https://github.com/{REPO}/releases/download/{tag}/{target.name}'
     with tempfile.TemporaryDirectory(dir=folder) as temp:
@@ -72,7 +85,7 @@ def download(root, fetch, arch, current=VERSION):
         if not matches(partial, asset):
             raise ValueError('Checksum mismatch')
         target.hardlink_to(partial)
-    return target
+    return Package(target, tag, asset) if details else target
 
 
 def check():
@@ -83,4 +96,64 @@ def check():
     def fetch(url):
         return opener.open(Request(url, headers={'User-Agent':'KnobStudio-Updater'}), timeout=20)
 
-    return download(Path.home() / 'Downloads', fetch, platform.machine())
+    return download(Path.home() / 'Downloads', fetch, platform.machine(), details=True)
+
+
+def validate_bundle(bundle, version=None):
+    if bundle.is_symlink() or bundle.suffix != '.app':
+        raise ValueError('Unexpected bundle')
+    with (bundle / 'Contents/Info.plist').open('rb') as stream:
+        props = plistlib.load(stream)
+    if (props.get('CFBundleIdentifier') != 'com.matatabe23.knobstudio' or
+            props.get('CFBundleExecutable') != 'Knob Studio' or
+            version and props.get('CFBundleShortVersionString') != version):
+        raise ValueError('Unexpected application or release')
+
+
+def replace_bundle(current, candidate, launch):
+    backup = current.with_name('.KnobStudio-' + uuid.uuid4().hex + '.backup')
+    current.rename(backup)
+    try:
+        candidate.rename(current)
+        try:
+            launch(current)
+        except Exception:
+            current.rename(candidate)
+            raise
+    except Exception:
+        backup.rename(current)
+        raise
+    # Only the previous, verified application bundle is removed after launch.
+    shutil.rmtree(backup, ignore_errors=True)
+
+
+def prepare(package, stage):
+    archive = stage / 'release.zip'
+    shutil.copyfile(package.path, archive)
+    if not matches(archive, package.asset):
+        raise ValueError('Checksum mismatch')
+    subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(stage)], check=True, timeout=120)
+    bundle = stage / 'Knob Studio.app'
+    validate_bundle(bundle, package.tag[1:])
+    subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(bundle)],
+                   check=True, timeout=60)
+    # Check that the packaged GUI starts on this architecture before touching the live app.
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1', QT_QPA_PLATFORM='offscreen')
+    env.pop('DYLD_LIBRARY_PATH', None)
+    subprocess.run([str(bundle / 'Contents/MacOS/Knob Studio'), '--smoke'],
+                   env=env, check=True, timeout=60)
+    return bundle
+
+
+def install(package):
+    if sys.platform != 'darwin' or not getattr(sys, 'frozen', False):
+        raise RuntimeError('Open the packaged application')
+    current = Path(sys.executable).parents[2]
+    validate_bundle(current)
+    if select(dict(tag_name=package.tag, assets=[package.asset]), platform.machine()) is None:
+        raise ValueError('Invalid update')
+    with tempfile.TemporaryDirectory(prefix='.knob-update-', dir=current.parent) as temp:
+        candidate = prepare(package, Path(temp))
+        def launch(bundle):
+            subprocess.run(['/usr/bin/open', '-n', str(bundle)], check=True, timeout=30)
+        replace_bundle(current, candidate, launch)

@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Diagnostics;
+using System.Reflection;
+using System.Threading;
 using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
@@ -7,7 +10,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
-// Public GitHub API only. The downloaded program is never launched or installed here.
+// Keep the trusted GitHub digest in memory between discovery and the explicit install click.
 static class Updater {
  const string Repo="Matatabe23/knob-studio";
  const string FileName="KnobStudio.exe";
@@ -62,7 +65,75 @@ static class Updater {
    return stream.Length==asset.size&&asset.digest=="sha256:"+BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
   }
  }
- public static string Download(Version current,string root){
+ public sealed class Package {
+  public readonly string FilePath,VersionText;
+  readonly Asset asset;
+  public Package(string path,string tag,Asset expected){
+   FilePath=path;VersionText=tag.Substring(1);asset=expected;
+  }
+  public void Install(){
+   string live=Assembly.GetExecutingAssembly().Location;
+   string nonce=Guid.NewGuid().ToString("N");
+   string staged=live+"."+nonce+".part",backup=live+"."+nonce+".old";
+   if(new Version(VersionText)<=Assembly.GetExecutingAssembly().GetName().Version||
+      (File.GetAttributes(live)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException();
+   // Stage on the destination volume so File.Replace can perform one atomic swap.
+   File.Copy(FilePath,staged,false);
+   try{
+    if(!Matches(staged,asset))throw new InvalidDataException();
+    var next=AssemblyName.GetAssemblyName(staged);
+    if(next.Name!="KnobStudio"||next.Version.ToString(3)!=VersionText)throw new InvalidDataException();
+    using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,EventName(nonce,"ready")))
+    using(var commit=new EventWaitHandle(false,EventResetMode.ManualReset,EventName(nonce,"commit"))){
+     File.Replace(staged,live,backup);
+     try{
+      using(var locked=new FileStream(live,FileMode.Open,FileAccess.Read,FileShare.Read)){
+       if(!Matches(live,asset))throw new InvalidDataException();
+       string arguments="--updated "+Process.GetCurrentProcess().Id+" "+nonce;
+       var start=new ProcessStartInfo(live,arguments){
+        UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(live)
+       };
+       using(var process=Process.Start(start)){
+        if(process==null)throw new IOException();
+        var wait=Stopwatch.StartNew();
+        while(!ready.WaitOne(100))if(process.HasExited||wait.ElapsedMilliseconds>=12000)throw new IOException();
+        if(process.HasExited)throw new IOException();
+        commit.Set();
+       }
+      }
+     }catch{
+      // Windows cannot use the running image as ReplaceFile's replacement.
+      // Rename it back without opening the mapped backup for write access.
+      File.Move(live,staged);
+      try{File.Move(backup,live);}
+      catch{if(!File.Exists(live))File.Move(staged,live);throw;}
+      throw;
+     }
+    }
+   }finally{
+    try{if(File.Exists(staged))File.Delete(staged);}catch(IOException){}
+   }
+  }
+ }
+ static string EventName(string nonce,string phase){return @"Local\KnobStudio.Update."+nonce+"."+phase;}
+ // Only a new process started by this installer participates. No external paths are accepted.
+ public static bool CompleteRestart(string[] args){
+  int pid;
+  if(args.Length!=3||args[0]!="--updated"||!int.TryParse(args[1],out pid)||
+     !Regex.IsMatch(args[2],@"\A[a-f0-9]{32}\z"))return false;
+  try{
+   using(var parent=Process.GetProcessById(pid))
+   using(var ready=EventWaitHandle.OpenExisting(EventName(args[2],"ready")))
+   using(var commit=EventWaitHandle.OpenExisting(EventName(args[2],"commit"))){
+    ready.Set();
+    if(!commit.WaitOne(18000)||!parent.WaitForExit(30000))return false;
+   }
+  }catch{return false;}
+  string previous=Assembly.GetExecutingAssembly().Location+"."+args[2]+".old";
+  try{File.Delete(previous);}catch(IOException){}catch(UnauthorizedAccessException){}
+  return true;
+ }
+ public static Package Download(Version current,string root){
   Release release;
   using(var json=new MemoryStream()){
    Fetch("https://api.github.com/repos/"+Repo+"/releases/latest",json,1048576);
@@ -74,7 +145,7 @@ static class Updater {
   Directory.CreateDirectory(folder);
   string target=Path.Combine(folder,FileName);
   if(File.Exists(target)){
-   if(Matches(target,asset))return folder;
+   if(Matches(target,asset))return new Package(target,release.tag_name,asset);
    throw new InvalidDataException();
   }
   string temp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".part");
@@ -83,7 +154,7 @@ static class Updater {
     Fetch("https://github.com/"+Repo+"/releases/download/"+release.tag_name+"/"+FileName,output,asset.size);
    if(!Matches(temp,asset))throw new InvalidDataException();
    File.Move(temp,target);
-   return folder;
+   return new Package(target,release.tag_name,asset);
   }finally{if(File.Exists(temp))File.Delete(temp);}
  }
 }

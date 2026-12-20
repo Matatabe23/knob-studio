@@ -17,7 +17,7 @@ using Microsoft.Win32;
 using Path=System.Windows.Shapes.Path;
 [assembly:System.Reflection.AssemblyTitle("Knob Studio")]
 [assembly:System.Reflection.AssemblyProduct("Knob Studio")]
-[assembly:System.Reflection.AssemblyVersion("2.5.0.0")]
+[assembly:System.Reflection.AssemblyVersion("2.6.0.0")]
 partial class Studio {
  const string Bg="#101216",PanelBg="#191C22",Line="#30343D",Light="#F3F5FA",Soft="#A2ACBC",Dim="#818B9B",Mint="#73E6C1",Ink="#0A2821",Tint="#203D38",ButtonBg="#262A33",Gold="#FFCA77";
  const double W=1160,H=754;
@@ -124,8 +124,14 @@ partial class Studio {
   Box(page,264,36,8,8,4,connected?Mint:Gold);
   Txt(page,status,281,30,123,14,connected?Mint:Soft,true);
   Btn(page,T("В трей","Tray"),416,21,98,38,ToTray,PanelBg,Mint,"\uE74B",14,Line);
+  if(update!=null){
+   Btn(page,UpdateTitle(),524,21,220,38,InstallUpdate,Mint,Ink,"\uE896",15,null,T("Установить и перезапустить Knob Studio","Install and restart Knob Studio"));
+   Btn(page,"",754,21,65,38,OpenProfile,PanelBg,Light,"\uE8E5",14,Line,T("Открыть профиль","Open profile"));
+   Btn(page,"",829,21,66,38,SaveProfile,PanelBg,Light,"\uE74E",14,Line,T("Сохранить в файл","Save profile"));
+  }else{
   Btn(page,T("Открыть профиль","Open profile"),524,21,181,38,OpenProfile,PanelBg,Light,"\uE8E5",14,Line);
   Btn(page,T("Сохранить в файл","Save profile"),715,21,181,38,SaveProfile,PanelBg,Light,"\uE74E",14,Line);
+  }
   Btn(page,"",905,21,38,38,StartupSettings,PanelBg,Light,"\uE713",14,Line,T("Настройки запуска","Startup settings"));
   Box(page,951,21,120,38,10,PanelBg,Line);
   for(int k=0;k<2;k++){
@@ -152,7 +158,7 @@ partial class Studio {
   if(id==0)Lighting();else Editor();
   Box(page,0,679,W,1,0,Line);
   int count=Changes();
-  string desc=busy?(writing?T("Запись и проверка…","Writing and verifying…"):T("Читаю три слоя…","Reading all layers…")):count>0?T("Ожидают записи  ·  ","Pending changes  ·  ")+count:notice??(connected?T("Считаны все три слоя","All three layers loaded"):T("Подключите Mini Keyboard по USB","Connect Mini Keyboard via USB"));
+  string desc=installing?T("Устанавливаю обновление и перезапускаю…","Installing update and restarting…"):busy?(writing?T("Запись и проверка…","Writing and verifying…"):T("Читаю три слоя…","Reading all layers…")):count>0?T("Ожидают записи  ·  ","Pending changes  ·  ")+count:notice??(connected?T("Считаны все три слоя","All three layers loaded"):T("Подключите Mini Keyboard по USB","Connect Mini Keyboard via USB"));
   if(connected&&!busy&&count==0&&notice==null){
    int pc=baseMap.LocalKeys().Count();
    desc=pc==0?T("Считаны все три слоя","All three layers loaded"):T("Считаны 3 слоя   ·   Команды ПК: ","3 layers loaded   ·   PC actions: ")+pc;

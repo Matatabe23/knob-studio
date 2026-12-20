@@ -58,16 +58,42 @@ partial class Studio {
    WatchUsb();
    Dispatcher.BeginInvoke(new Action(Scan));
  }
- string updateFolder;
+ Updater.Package update;
+ bool installing;
+ string UpdateTitle(){
+  return installing?T("Установка…","Installing…"):T("Обновить до ","Update to ")+update.VersionText;
+ }
+ async void InstallUpdate(){
+  if(update==null||installing||busy||editing||!IsEnabled||closed)return;
+  if(Changes()!=0||record){
+   Tell(T("Сначала завершите запись сочетания и примените или отмените правки на контроллере. Затем нажмите «Обновить» ещё раз.","Finish recording and apply or discard your pending edits before updating."));
+   return;
+  }
+  StopClicker();
+  installing=busy=writing=true;
+  Draw();TrayMenu();
+  try{
+   await Task.Run(()=>update.Install());
+   ExitStudio();
+  }catch{
+   installing=busy=writing=false;
+   Draw();TrayMenu();
+   Tell(T("Не удалось установить обновление. Проверьте доступ на запись в папку EXE. Проверенная копия при скачивании сохранена здесь: ","Update failed. Check write access to the EXE folder. Download location: ")+update.FilePath,true);
+  }
+ }
  bool checking;
  async void CheckUpdates(){
-  if(checking)return;
+  if(checking||installing||closed)return;
   checking=true;
   try{
    var version=typeof(Studio).Assembly.GetName().Version;
    string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
-   updateFolder=await Task.Run(()=>Updater.Download(version,root));
-   if(updateFolder!=null)Notify(T("Обновление загружено","Update downloaded"),updateFolder,false);
+   update=await Task.Run(()=>Updater.Download(version,root));
+   if(closed)return;
+   if(update!=null){
+    Draw();
+    if(inTray)Notify("Knob Studio",UpdateTitle(),false);
+   }
    else if(manualUpdate)Notify("Knob Studio",T("Установлена последняя версия","Already up to date"),false);
   }catch{if(manualUpdate)Notify("Knob Studio",T("Не удалось проверить или скачать обновление","Update check or download failed"),true);}
   finally{checking=false;manualUpdate=false;TrayMenu();}
@@ -79,11 +105,10 @@ partial class Studio {
   menu.Items.Add(T("Открыть Knob Studio","Open Knob Studio"),null,delegate{Restore();});
   menu.Items.Add(T("Настройки запуска","Startup settings"),null,delegate{Restore();StartupSettings();});
   menu.Items.Add(paused?T("Включить команды ПК","Resume PC actions"):T("Приостановить команды ПК","Pause PC actions"),null,delegate{PauseCommands();});
-  if(updateFolder!=null)menu.Items.Add(T("Открыть папку обновления","Open update folder"),null,delegate{
-   try{System.Diagnostics.Process.Start("explorer.exe","\""+updateFolder+"\"");}catch{Tell(updateFolder);}
-  });
+  if(update!=null)menu.Items.Add(UpdateTitle(),null,delegate{Restore();InstallUpdate();});
   else menu.Items.Add(T("Проверить обновления","Check for updates"),null,delegate{manualUpdate=true;CheckUpdates();});
   menu.Items.Add(T("Выход","Exit"),null,delegate{if(window==null)ExitStudio();else window.Close();});
+  menu.Enabled=!installing;
   var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;if(old!=null)old.Dispose();
  }
  void PauseCommands(){paused=!paused;RefreshKeys();TrayMenu();Draw();}

@@ -20,6 +20,10 @@ partial class Studio {
   }
   foreach(bool english in new[]{false,true}){
    s.eng=english;
+   s.update=new Updater.Package("demo.exe","v2.7.0",new Updater.Asset());
+   s.Draw();
+   if(s.UpdateTitle()!=(english?"Update to 2.7.0":"Обновить до 2.7.0"))throw new Exception("Wrong version");
+   s.update=null;
    s.map=s.baseMap.Copy();
    s.Select(18);
    var panel=s.MemoryPanel(i=>{throw new Exception("Unexpected action");});

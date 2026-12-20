@@ -106,6 +106,8 @@ class Studio(QMainWindow):
         self.en = self.settings.value('language', 'ru') == 'en'
         self.base, self.plan, self.layer, self.key = Layout(), Layout(), 1, 1
         self.job = None
+        self.update_package = None
+        self.installing = False
         self.status = ''
         self.make_ui()
         if not demo:
@@ -127,11 +129,50 @@ class Studio(QMainWindow):
         if self.results.empty() or self.job or QApplication.activeModalWidget():
             return
         self.timer.stop()
-        path = self.results.get()
-        if path:
+        result = self.results.get()
+        if self.installing:
+            self.installing = False
+            if result is True:
+                self.close()
+                return
+            self.centralWidget().setEnabled(True)
+            QMessageBox.warning(self, "Knob Studio", self.t(
+                "Установка не удалась. Проверьте доступ к папке приложения и архив в Загрузках.",
+                "Could not install. Check the app folder permissions and the archive in Downloads."))
+        else:
+            self.update_package = result
+        self.refresh_update_button()
+
+    def refresh_update_button(self):
+        if not self.update_package:
+            self.update_button.hide()
+            return
+        text = self.t("Обновить до ", "Update to ") + self.update_package.tag[1:]
+        self.update_button.setText(self.t("Установка…", "Installing…") if self.installing else text)
+        self.update_button.show()
+
+    def install_update(self):
+        if self.installing or self.job or not self.update_package:
+            return
+        if self.changes():
             QMessageBox.information(self, "Knob Studio", self.t(
-                "Обновление загружено. Откройте архив после выхода из программы.",
-                "Update downloaded. Open the archive after quitting the app.") + "\n\n" + str(path))
+                "Сначала запишите изменения или отмените правки, затем нажмите «Обновить».",
+                "Apply or discard your pending changes before updating."))
+            return
+        self.installing = True
+        self.refresh_update_button()
+        self.centralWidget().setEnabled(False)
+        self.timer.start(250)
+        threading.Thread(target=self.replace_app, args=(self.results, self.update_package), daemon=True).start()
+
+    @staticmethod
+    def replace_app(results, package):
+        try:
+            updates.install(package)
+        except Exception:
+            results.put(False)
+        else:
+            results.put(True)
 
     def t(self, ru, en):
         return en if self.en else ru
@@ -171,6 +212,10 @@ class Studio(QMainWindow):
         main.setSpacing(18)
         header = row(self.label("Knob Studio", "logo"))
         header.addStretch()
+        self.update_button = button("", self.install_update)
+        self.update_button.setObjectName('primary')
+        header.addWidget(self.update_button)
+        self.refresh_update_button()
         stack(header, button(t("Открыть профиль","Open profile"),self.open_file),
               button(t("Сохранить в файл","Save profile"),self.save_file),
               button("RU" if self.en else "EN", self.language))
@@ -553,7 +598,7 @@ class Studio(QMainWindow):
         self.select(*self.slot)
 
     def closeEvent(self,event):
-        if self.job or (self.changes() and not self.ask(self.t("Закрыть без сохранения?","Discard edits and quit?"))):
+        if self.installing or self.job or (self.changes() and not self.ask(self.t("Закрыть без сохранения?","Discard edits and quit?"))):
             event.ignore()
         else:
             event.accept()
@@ -568,6 +613,10 @@ if __name__ == '__main__':
     window.show()
     if smoke:
         import hid
+        assert window.update_button.isHidden()
+        window.update_package = updates.Package(Path('demo.zip'), 'v2.7.0', {})
+        window.refresh_update_button()
+        assert not window.update_button.isHidden() and '2.7.0' in window.update_button.text()
         window.select(3, 21)
         window.assign_key()
         window.append_step()

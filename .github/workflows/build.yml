@@ -23,6 +23,7 @@ jobs:
         shell: pwsh
         run: |
           ./windows/build.ps1
+          ./tests/self-update.ps1
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $version = [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path dist/KnobStudio.exe).Path).Version.ToString(3)
             if ("v$version" -cne $env:GITHUB_REF_NAME) { throw 'Windows version differs from release tag' }
