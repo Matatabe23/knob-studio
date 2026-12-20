@@ -28,7 +28,7 @@ partial class Studio{
    Txt(p,names[i],45,5,145,15,on?Mint:Light,true);
    Txt(p,hints[i],45,29,145,12,Soft);
   }
-  Txt(c,T("После записи оставьте Knob Studio в трее. Команды ПК хранятся в вашей учётной записи Windows.","Keep Knob Studio in the tray after writing. PC actions are saved in your Windows account."),24,427,389,14,Soft,false,false,61);
+  Txt(c,T("Оставьте Knob Studio в трее. Раздел «Память» позволяет переносить Happ и автокликер.","Keep Knob Studio in the tray. Open Memory to transfer Happ and autoclicker settings."),24,427,389,14,Soft,false,false,61);
   Btn(c,paused?T("Включить команды","Resume actions"):T("Приостановить","Pause actions"),23,493,193,39,PauseCommands,ButtonBg,Light,null,14,Line);
   Btn(c,T("Свернуть в трей","Minimize to tray"),224,493,193,39,ToTray,Tint,Mint,"\uE74B",14,"#397361");
  }
@@ -41,7 +41,7 @@ partial class Studio{
   StopClicker();record=false;editing=true;
   try{
    if(a.Kind=="click"){ClickerDialog(a);return;}
-   var dialog=new Window{Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Title="Knob Studio   /   "+ControlName(id),Background=C(PanelBg),ResizeMode=ResizeMode.CanMinimize,Width=Math.Min(736,SystemParameters.WorkArea.Width),Height=Math.Min(706,SystemParameters.WorkArea.Height)};
+   var dialog=new Window{Owner=window,WindowStartupLocation=WindowStartupLocation.CenterOwner,Title="Knob Studio   /   "+ControlName(id),Background=C(PanelBg),ResizeMode=ResizeMode.CanMinimize,Width=Math.Min(736,SystemParameters.WorkArea.Width),Height=Math.Min(706,SystemParameters.WorkArea.Height)};
    Canvas c=ActionPanel(a,dialog);
    dialog.Content=new Viewbox{Child=c};dialog.ShowDialog();
   }finally{editing=false;}

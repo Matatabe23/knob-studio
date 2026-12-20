@@ -48,15 +48,15 @@ partial class Studio {
  bool paused,editing;
  DateTime lastVpn;
  void SetupBackground(){
-  SourceInitialized+=delegate{
-   win=new WindowInteropHelper(this).Handle;HwndSource.FromHwnd(win).AddHook(Hotkey);
+   messages=new MessageWindow(this);
+   win=messages.Handle;
    StartVolume();
    tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location),Text="Knob Studio",Visible=true};
    tray.DoubleClick+=delegate{Restore();};
    Dispatcher.BeginInvoke(new Action(CheckUpdates));
    TrayMenu();
-  };
-  Closed+=delegate{StopListening();if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}};
+   WatchUsb();
+   Dispatcher.BeginInvoke(new Action(Scan));
  }
  string updateFolder;
  bool checking;
@@ -83,14 +83,20 @@ partial class Studio {
    try{System.Diagnostics.Process.Start("explorer.exe","\""+updateFolder+"\"");}catch{Tell(updateFolder);}
   });
   else menu.Items.Add(T("Проверить обновления","Check for updates"),null,delegate{manualUpdate=true;CheckUpdates();});
-  menu.Items.Add(T("Выход","Exit"),null,delegate{Restore();Close();});
+  menu.Items.Add(T("Выход","Exit"),null,delegate{if(window==null)ExitStudio();else window.Close();});
   var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;if(old!=null)old.Dispose();
  }
  void PauseCommands(){paused=!paused;RefreshKeys();TrayMenu();Draw();}
- void Restore(){StopClicker();Show();WindowState=WindowState.Normal;Activate();}
+ void Restore(){
+  StopClicker();
+  if(closed)return;
+  CreateEditor();
+  inTray=false;Draw();
+  window.Show();window.WindowState=WindowState.Normal;window.Activate();
+ }
  void ToTray(){
   if(tray==null)return;
-  record=false;Draw();Hide();
+  record=false;inTray=true;window.Hide();Draw();
   tray.ShowBalloonTip(2200,"Knob Studio",T("Дважды нажмите значок в трее, чтобы открыть окно.","Double-click the tray icon to reopen."),Forms.ToolTipIcon.Info);
  }
  static uint OsMods(int code){
@@ -105,7 +111,7 @@ partial class Studio {
  }
  void RefreshKeys(){
   StopListening();
-  if(!connected||paused||win==IntPtr.Zero)return;
+  if(!connected||paused||invalidated||closed||win==IntPtr.Zero)return;
   var failed=new List<string>();
   foreach(int pos in baseMap.LocalKeys()){
    var a=baseMap.At(pos);int code=a.Codes[0];
@@ -115,12 +121,13 @@ partial class Studio {
   if(failed.Count>0)Notify(T("Сочетание занято","Shortcut busy"),string.Join(", ",failed.ToArray()),true);
  }
  IntPtr Hotkey(IntPtr h,int message,IntPtr wp,IntPtr lp,ref bool handled){
+  if(watcher!=null)watcher.OnMessage(message,wp,lp);
   if(message!=0x312)return IntPtr.Zero;
   if(wp.ToInt32()==EscapeClicker){StopClicker();handled=true;return IntPtr.Zero;}
   int code=wp.ToInt32();PcAction action;
   if(!listening.TryGetValue(code,out action))return IntPtr.Zero;
   handled=true;
-  if(!busy&&!record&&!paused&&connected&&!editing&&IsEnabled)
+  if(!closed&&!busy&&!record&&!paused&&connected&&!editing&&IsEnabled)
    DispatchAction(code,action);
   return IntPtr.Zero;
  }

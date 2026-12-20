@@ -10,7 +10,7 @@ Use Windows with .NET Framework 4.8 and Windows PowerShell or PowerShell 7. From
 .\windows\build.ps1
 ```
 
-The script compiles and runs `tests/Simulation.cs` against a fake HID transport, then compiles the WPF app with the .NET Framework compiler. Distribute only `dist\KnobStudio.exe`. The simulation never opens a physical controller.
+The script compiles and runs `tests/Simulation.cs` against a fake HID transport, then compiles the WPF app with the .NET Framework compiler. Distribute only `dist\KnobStudio.exe`. The simulation never opens a physical controller. The offline editor check in tests/EditorSmoke.cs exercises the preset library, repeat controls and editor lifecycle without loading local commands.
 
 ## macOS
 

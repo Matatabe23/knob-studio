@@ -6,7 +6,7 @@ import updates
 from pathlib import Path
 from PySide6.QtCore import QSettings, QThread, Signal, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog,
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox,
     QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 from device import Action, DeviceError, Layout, MEDIA, MOUSE, communicate, load_profile, dump_profile
 
@@ -20,6 +20,8 @@ KEYS.update(enumerate(['Print','Scroll Lock','Pause','Insert','Home','PgUp','Del
 for n in range(12):
     KEYS[n+58], KEYS[n+104] = 'F'+str(n+1), 'F'+str(n+13)
 MODS = ['Ctrl', 'Shift', '⌥', '⌘', 'R Ctrl', 'R Shift', 'R ⌥', 'R ⌘']
+CTRL, SHIFT, GUI = 0x100, 0x200, 0x800
+KEY_CODES = {name: code for code, name in KEYS.items()}
 
 STYLE = """
 QWidget {background:#12151b;color:#eff4fa;font:14px 'Helvetica Neue'}
@@ -36,6 +38,12 @@ QPushButton:checked, QPushButton#primary, QTabBar::tab:selected {
 QPushButton:disabled {background:#242932;color:#717d8c}
 QPushButton#cap {font-size:16px;font-weight:bold;border-bottom:4px solid #111419}
 QPushButton[dirty="true"] {border:1px solid #fac873}
+QPushButton::menu-indicator {subcontrol-position:right center;right:5px}
+QPushButton#menu {padding-right:23px}
+QMenu {background:#20252e;border:1px solid #414a59;padding:5px}
+QMenu::item {padding:8px 26px 8px 12px;border-radius:5px}
+QMenu::item:selected {background:#315247;color:#a6f5dc}
+QMenu::item:disabled {color:#788497}
 QComboBox QAbstractItemView {background:#262a34;selection-background-color:#376758}
 """
 
@@ -50,6 +58,13 @@ def chord(value):
 def button(text, fn):
     b = QPushButton(text)
     b.clicked.connect(lambda checked=False: fn())
+    return b
+
+
+def menu_button(text):
+    b = QPushButton(text)
+    b.setObjectName('menu')
+    b.setMenu(QMenu(b))
     return b
 
 
@@ -204,12 +219,19 @@ class Studio(QMainWindow):
             l.addLayout(row(QLabel('K'+str(i+1)),*[self.controls[j] for j in range(16+3*i,19+3*i)]))
         if knobs:
             l.addWidget(self.label(t("↶ Влево     ● Нажатие     ↷ Вправо","↶ Turn left     ● Press     ↷ Turn right")))
+        self.copy_button = menu_button(t('Копировать слой', 'Copy layer'))
+        for target in (1, 2, 3):
+            item = self.copy_button.menu().addAction(t("На слой ", "To layer ") + str(target))
+            item.triggered.connect(lambda checked=False, n=target: self.copy_layer(n))
+        l.addLayout(row(self.label(t("После записи сочетания работают без Knob Studio.",
+                                     "Once written, shortcuts work without Knob Studio.")),
+                        self.copy_button))
         r = QVBoxLayout(right)
         r.setContentsMargins(18,18,18,18)
         self.title = self.label("",'value')
         self.preview = self.label("")
         self.tabs = QTabWidget()
-        stack(r,self.title,self.preview,self.tabs)
+        stack(r,row(self.title,self.preset_button()),self.preview,self.tabs)
         self.make_tabs()
         r.addWidget(button(t("Вернуть назначение","Revert assignment"),self.revert))
         self.footer = self.label('')
@@ -220,6 +242,78 @@ class Studio(QMainWindow):
         bottom.setStretch(0,1)
         main.addLayout(bottom)
         self.select(self.layer,self.key)
+
+    def preset_button(self):
+        t = self.t
+        b = menu_button(t('Готовые сочетания', 'Quick shortcuts'))
+        b.setToolTip(t("Для выбранной клавиши или ручки. ⌘ соответствует Win на ПК.",
+                       "For the selected key or knob. ⌘ is the Windows key on a PC."))
+        mac = b.menu().addMenu("macOS")
+        win = b.menu().addMenu("Windows")
+        pinned = win.addMenu(t("Приложения на панели задач", "Taskbar apps"))
+
+        def add(menu, name, modifiers, key):
+            value = modifiers | KEY_CODES[key]
+            label = chord(value) if menu is mac else chord(value).replace('⌘', 'Win')
+            item = menu.addAction(name + "\t" + label)
+            item.triggered.connect(lambda checked=False: self.assign_preset(value))
+
+        add(mac, 'Spotlight', GUI, 'Space')
+        add(mac, t("Снимок области", "Capture selection"), GUI | SHIFT, '4')
+        add(mac, t("Снимок экрана", "Capture screen"), GUI | SHIFT, '3')
+        add(mac, 'Mission Control', CTRL, '↑')
+        add(mac, t("Предыдущий рабочий стол", "Previous desktop"), CTRL, '←')
+        add(mac, t("Следующий рабочий стол", "Next desktop"), CTRL, '→')
+        add(mac, t("К папке в Finder", "Go to folder in Finder"), GUI | SHIFT, 'G')
+        add(win, t("Проводник", "File Explorer"), GUI, 'E')
+        add(win, t("Снимок области", "Capture selection"), GUI | SHIFT, 'S')
+        add(win, t("Показать рабочий стол", "Show desktop"), GUI, 'D')
+        add(win, t("Представление задач", "Task view"), GUI, 'Tab')
+        add(win, t("Предыдущий рабочий стол", "Previous desktop"), GUI | CTRL, '←')
+        add(win, t("Следующий рабочий стол", "Next desktop"), GUI | CTRL, '→')
+        for n, key in enumerate('1234567890', 1):
+            add(pinned, t("Приложение ", "App ") + str(n), GUI, key)
+        return b
+
+    def assign_preset(self, value):
+        self.plan[self.slot] = Action(1, (value,))
+        self.select(*self.slot)
+
+    def copy_layer(self, target):
+        if self.job or target not in (1, 2, 3) or target == self.layer:
+            return
+        t = self.t
+        edits = {}
+        for key in self.plan.ids:
+            act = self.plan.get((self.layer, key))
+            previous = self.plan.get((target, key))
+            if act is None or act == previous:
+                continue
+            # Keep potential Windows PC action triggers unique on both layers.
+            if any(a and a.kind == 1 and any(104 <= (v & 255) <= 115 for v in a.values)
+                   for a in (act, previous)):
+                continue
+            try:
+                act.validate((target, key))
+            except DeviceError:
+                QMessageBox.warning(self, 'Knob Studio', t(
+                    "В исходном слое есть неподдерживаемое действие. Копирование отменено.",
+                    "The source layer contains an unsupported action. Copy cancelled."))
+                return
+            edits[target, key] = act
+        if not edits:
+            QMessageBox.information(self, 'Knob Studio', t(
+                "Все выбранные назначения уже совпадают.", "All assigned controls already match."))
+            return
+        if self.ask(t(
+                f"Скопировать назначения со слоя {self.layer} на слой {target}?\n"
+                f"Изменится назначений — {len(edits)}. Подсветка и F13–F24 останутся прежними.\n"
+                "Для сохранения на контроллере нажмите «Записать в память».",
+                f"Copy assignments from layer {self.layer} to layer {target}?\n"
+                f"{len(edits)} assignments will change. Lighting and F13–F24 stay as they are.\n"
+                "Use Write to device to save your edits on the pad.")):
+            self.plan.update(edits)
+            self.select(target, self.key)
 
     def make_tabs(self):
         t = self.t
@@ -305,6 +399,9 @@ class Studio(QMainWindow):
         t = self.t
         pending = self.changes()
         self.models.setEnabled(not self.base and not pending)
+        self.copy_button.setEnabled(any((self.layer,k) in self.plan for k in self.plan.ids))
+        for n,item in enumerate(self.copy_button.menu().actions(),1):
+            item.setEnabled(n != self.layer)
         for n,b in enumerate(self.layers,1):
             b.setChecked(n==self.layer)
             b.setText(str(n)+(' •' if any(s[0]==n for s in pending) else ''))
@@ -480,6 +577,26 @@ if __name__ == '__main__':
         window.select(2, 24)
         window.assign_key()
         assert len(window.controls) == 24 and (2,24) in window.plan
+        presets = window.preset_button()
+        groups = presets.menu().actions()
+        mac, win = [item.menu() for item in groups]
+        mac.actions()[0].trigger()
+        assert window.plan[2,24] == Action(1, (0x82c,))
+        windows_actions = win.actions()
+        pinned = windows_actions[0].menu()
+        for i, item in enumerate(pinned.actions()):
+            item.trigger()
+            assert window.plan[2,24] == Action(1, (0x81e+i,))
+        assert len(pinned.actions()) == 10
+        window.plan[1,0] = Action(8, (0x31,))
+        window.ask = lambda text: False
+        window.copy_layer(1)
+        assert (1,24) not in window.plan and window.layer == 2
+        window.ask = lambda text: True
+        window.copy_layer(1)
+        assert window.plan[1,24] == window.plan[2,24] and window.layer == 1
+        assert window.plan[1,0] == Action(8, (0x31,)) and not window.base
+        assert load_profile(dump_profile(window.plan)) == window.plan
         app.processEvents()
         sys.exit(0)
     sys.exit(app.exec())

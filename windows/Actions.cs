@@ -77,9 +77,10 @@ partial class Studio {
  }
  void Editor(){
   var c=editor;var a=Current;
-  Txt(c,ControlName(id),23,18,291,23,Light,true);
+  Txt(c,ControlName(id),23,18,172,id>=16?21:23,Light,true);
   bool changed=!Binding.Same(a,baseMap.Map[layer,id]);
   Txt(c,T("Слой ","Layer ")+(layer+1)+(changed?T("   ·   Изменено","   ·   Edited"):""),24,53,290,13,changed?Gold:Soft);
+  Btn(c,T("Шаблоны","Presets"),202,22,101,40,Presets,Tint,Mint,null,14,"#397361",T("Готовые действия без фоновой программы","Built-in actions that work without a background app"));
   Btn(c,"",311,22,44,40,()=>{map.Map[layer,id]=baseMap.Map[layer,id];Select(id);},ButtonBg,Soft,"\uE7A7",14,null,T("Вернуть исходное назначение","Revert this action")).IsEnabled=changed;
   Btn(c,"",364,22,52,40,()=>{tab=0;Set(Binding.Keys(new[]{0}));},ButtonBg,Soft,"\uE894",14,null,T("Отключить действие","Disable action"));
   string preview=Describe(a);
@@ -133,7 +134,7 @@ partial class Studio {
  }
  void RecordButtons(double y){
   var c=editor;
-  Btn(c,record?T("Нажмите клавиши…","Press shortcut…"):tab==3?T("Записать шаг","Record step"):T("Записать сочетание","Record shortcut"),23,y,230,45,()=>{record=!record;Draw();Keyboard.Focus(this);},record?Mint:Tint,record?Ink:Mint,"\uE7C8",14,"#397361");
+  Btn(c,record?T("Нажмите клавиши…","Press shortcut…"):tab==3?T("Записать шаг","Record step"):T("Записать сочетание","Record shortcut"),23,y,230,45,()=>{record=!record;Draw();Keyboard.Focus(window);},record?Mint:Tint,record?Ink:Mint,"\uE7C8",14,"#397361");
   Btn(c,record?T("Отмена","Cancel"):T("Выбрать","Choose key"),261,y,156,45,()=>{if(record){record=false;Draw();}else Pick();},ButtonBg,Light,record?null:"\uE765",14,Line);
  }
  void Macro(){
@@ -142,9 +143,9 @@ partial class Studio {
   int[] seq=has?a.Codes:new int[0];
   Txt(c,T("Последовательность","Sequence")+"   "+seq.Length+" / 18",24,222,306,15,Light,true);
   Btn(c,T("Очистить","Clear"),321,218,94,30,()=>Set(Binding.Keys(new[]{0})),"Transparent",Soft,null,13).IsEnabled=has;
-  Box(c,23,257,394,123,10,Bg,Line);
+  Box(c,23,253,394,90,10,Bg,Line);
   var wrap=new WrapPanel{Width=363};
-  var scroll=Add(c,new ScrollViewer{Content=wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled},31,265,380,107);
+  var scroll=Add(c,new ScrollViewer{Content=wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled},31,261,380,74);
   for(int i=0;i<seq.Length;i++){
    int z=i;string label=Chord(seq[i]);double w=Math.Min(350,48+8*label.Length);
    var item=new Canvas{Width=w+5,Height=35};wrap.Children.Add(item);
@@ -154,8 +155,24 @@ partial class Studio {
    },ButtonBg,Light,null,13,null,T("Удалить шаг ","Remove step ")+(i+1));
   }
   if(has)scroll.ScrollToEnd();
-  else Txt(c,T("Добавляйте действия по одному. Чтобы удалить шаг, нажмите на него.","Add one step at a time. Click a step to remove it."),42,289,351,14,Soft,false,true,65);
-  if(seq.Length<18)RecordButtons(392);else Txt(c,T("Достигнут предел в 18 шагов","Maximum of 18 steps reached"),24,401,380,14,Gold);
+  else Txt(c,T("Добавляйте действия по одному. Чтобы удалить шаг, нажмите на него.","Add one step at a time. Click a step to remove it."),42,277,351,14,Soft,false,true,56);
+  if(seq.Length<18)RecordButtons(353);else Txt(c,T("Достигнут предел в 18 шагов","Maximum of 18 steps reached"),24,364,380,14,Gold);
+  Txt(c,T("Повторить всё","Repeat all"),24,416,116,14,Soft,true);
+  int max=has?18/seq.Length:0;
+  bool supported=has&&a.Valid(false);
+  for(int n=0;n<3;n++){
+   int copies=n==2?max:n+2;
+   bool fits=copies>=2&&copies<=max;
+   string title=n<2?"×"+copies:T("Заполнить","Fill")+(fits?" ×"+copies:"");
+   string tip=record?T("Завершите запись шага.","Finish recording the step first."):
+    !has?T("Сначала добавьте шаг.","Add a step first."):
+    !fits?T("Для полного повтора нужно больше 18 шагов.","A full repeat would exceed 18 steps."):
+    !supported?T("Проверьте шаги и интервал.","Check the steps and delay."):
+    seq.Length+" × "+copies+" = "+seq.Length*copies+T(" из 18 шагов. Интервал сохранится."," of 18 steps. The delay stays the same.");
+   var repeat=Btn(c,title,142+69*n,408,n==2?137:62,36,()=>RepeatMacro(copies),ButtonBg,Light,null,14,Line,tip);
+   repeat.IsEnabled=fits&&!record&&supported;
+   ToolTipService.SetShowOnDisabled(repeat,true);
+  }
   Txt(c,T("Интервал между шагами","Delay between steps"),24,457,300,14,Soft,true);
   int delay=has?a.Delay:0;
   var delayText=Txt(c,delay+T(" мс"," ms"),322,455,96,16,Mint,true,true);
@@ -164,6 +181,13 @@ partial class Studio {
   slider.IsMouseCaptureWithinChanged+=delegate{if(!slider.IsMouseCaptureWithin)Dispatcher.BeginInvoke(new Action(Draw));};
 
   slider.KeyUp+=delegate{Draw();};
+ }
+ void RepeatMacro(int copies){
+  var a=Current;
+  if(tab!=3||record||a==null||a.Type!=1||!a.Valid(false)||a.Codes[0]==0||copies<2||copies>18/a.Codes.Length)return;
+  // Repeat whole sequences in the existing hardware macro buffer, keeping its single delay.
+  var expanded=Enumerable.Repeat(a.Codes,copies).SelectMany(sequence=>sequence).ToArray();
+  Set(Binding.Keys(expanded,a.Delay));
  }
  void AddKey(int code){
   record=false;
@@ -195,7 +219,7 @@ partial class Studio {
   AddKey(mask*256+k);
  }
  void Pick(){
-  var popup=new Window{Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,Title=T("Выбор клавиши","Choose a key"),Background=C(PanelBg),ResizeMode=ResizeMode.NoResize,Width=Math.Min(854,SystemParameters.WorkArea.Width),Height=Math.Min(657,SystemParameters.WorkArea.Height)};
+  var popup=new Window{Owner=window,WindowStartupLocation=WindowStartupLocation.CenterOwner,Title=T("Выбор клавиши","Choose a key"),Background=C(PanelBg),ResizeMode=ResizeMode.NoResize,Width=Math.Min(854,SystemParameters.WorkArea.Width),Height=Math.Min(657,SystemParameters.WorkArea.Height)};
   var c=new Canvas{Width=832,Height=612};popup.Content=new Viewbox{Child=c};int m=mods;
   Action redraw=null;
   redraw=()=>{

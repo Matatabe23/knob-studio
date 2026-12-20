@@ -61,7 +61,7 @@ partial class Studio {
   Notify(a.Title,T("Запущен. Esc или повторное нажатие — стоп.","Started. Esc or press the assigned key again to stop."),false);
  }
  void ClickerDialog(PcAction a){
-  var d=new Window{Owner=this,Title=T("Автокликер","Autoclicker"),Width=620,Height=440,Background=C(PanelBg),WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize};
+  var d=new Window{Owner=window,Title=T("Автокликер","Autoclicker"),Width=620,Height=440,Background=C(PanelBg),WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize};
   d.Content=new Viewbox{Child=ClickerPanel(a,d)};
   d.ShowDialog();
  }

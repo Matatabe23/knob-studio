@@ -38,27 +38,50 @@ partial class Studio {
   try{using(var signal=EventWaitHandle.OpenExisting(RestoreName))return signal.Set();}
   catch{return false;}
  }
- void RunStudio(Application app){
-  app.MainWindow=this;
-  app.ShutdownMode=ShutdownMode.OnMainWindowClose;
-  bool hidden=false;
-  try{hidden=StartHidden();}catch{}
+ // The tray uses a small message window. WPF controls are created only on demand.
+ sealed class MessageWindow:System.Windows.Forms.NativeWindow {
+  readonly Studio studio;
+  public MessageWindow(Studio owner){
+   studio=owner;
+   CreateHandle(new System.Windows.Forms.CreateParams{Caption="Knob Studio USB"});
+  }
+  protected override void WndProc(ref System.Windows.Forms.Message m){
+   bool handled=false;
+   if(m.Msg==0xff)studio.OnVolumeInput(m.HWnd,m.Msg,m.WParam,m.LParam,ref handled);
+   else if(m.Msg==0x312||m.Msg==0x219||m.Msg==0x218)studio.Hotkey(m.HWnd,m.Msg,m.WParam,m.LParam,ref handled);
+   if(!handled)base.WndProc(ref m);
+  }
+ }
+ MessageWindow messages;
+ void ExitStudio(){
+  if(closed)return;
+  closed=true;
+  Dispatcher.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Normal);
+ }
+ void RunStudio(){
   using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,RestoreName)){
    var watch=ThreadPool.RegisterWaitForSingleObject(signal,(state,timedOut)=>{
     if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(Restore));
    },null,Timeout.Infinite,false);
    try{
-    if(hidden)new WindowInteropHelper(this).EnsureHandle();
-    else Show();
-    app.Run();
-   }finally{watch.Unregister(null);}
+    SetupBackground();
+    if(!inTray)Restore();
+    System.Windows.Threading.Dispatcher.Run();
+   }finally{
+    closed=true;watch.Unregister(null);
+    if(usbTimer!=null)usbTimer.Stop();
+    if(watcher!=null)watcher.Dispose();
+    StopListening();
+    if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}
+    if(messages!=null)messages.DestroyHandle();
+   }
   }
  }
  void StartupSettings(){
   if(editing||!IsEnabled)return;
   StopClicker();record=false;editing=true;
   try{
-   var dialog=new Window{Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+   var dialog=new Window{Owner=window,WindowStartupLocation=WindowStartupLocation.CenterOwner,
     Title=T("Настройки запуска","Startup settings"),Background=C(PanelBg),ResizeMode=ResizeMode.NoResize,
     Width=Math.Min(604,SystemParameters.WorkArea.Width),Height=Math.Min(432,SystemParameters.WorkArea.Height)};
    dialog.Content=new Viewbox{Child=StartupPanel(dialog,CurrentEntry(),StartHidden())};
@@ -72,7 +95,7 @@ partial class Studio {
   Txt(c,T("Настройки запуска","Startup settings"),25,18,520,23,Light,true);
   var names=new[]{T("Запускать вместе с Windows","Start with Windows"),T("Запускать свёрнутым в трей","Start minimized to tray")};
   var detail=new[]{T("Автоматически при входе в вашу учётную запись.","Automatically start when you sign in."),
-   T("При любом запуске. Дважды нажмите значок в трее, чтобы открыть окно.","Applies to all launches. Double-click the tray icon to open the window.")};
+   T("Редактор загрузится при двойном щелчке по значку в трее.","The editor loads when you double-click the tray icon.")};
   for(int j=0;j<2;j++){
    int k=j;
    var b=Hit(c,24,65+93*k,536,84,names[k],()=>{});

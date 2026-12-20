@@ -86,9 +86,10 @@ class Layout {
    if(Binding.Same(At(pos),binding.Wire())&&!Used(binding.Codes[0],pos))Map[pos/100,pos%100]=binding;
   }
  }
+ public System.Collections.Generic.Dictionary<int,byte[]> Raw=new Dictionary<int,byte[]>();
  public Binding[,] Map=new Binding[3,25];
  public static int[] All=new[]{0}.Concat(Binding.Ids).ToArray();
- public Layout Copy(){return new Layout(Buttons,Dials){Map=(Binding[,])Map.Clone()};}
+ public Layout Copy(){return new Layout(Buttons,Dials){Map=(Binding[,])Map.Clone(),Raw=Raw};}
  public int Diff(Layout other){
   int n=0;for(int l=0;l<3;l++)foreach(int id in All)if(!Binding.Same(Map[l,id],other.Map[l,id]))n++;return n;
  }
@@ -123,7 +124,7 @@ class Layout {
 class WrongPad:Exception{}
 class ChangedPad:Exception{}
 class Unverified:Exception{}
-class Device {
+partial class Device {
  static Layout Read(Hid h){
   var v=h.Version();
   if(v[1]!=251||v[2]<1||v[2]>15||v[3]>3||v[4]>9)throw new WrongPad();
@@ -132,7 +133,9 @@ class Device {
   for(int l=0;l<3;l++){
    foreach(var b in h.Fetch(false,l+1)){
     if(b[1]!=250||b[3]!=l+1)throw new InvalidDataException();
-    int id=b[2];if(id==0||!p.Supports(id))continue;
+    int id=b[2];
+    if(p.Model=="12+2"&&v[4]==0&&id>=1&&id<=24)p.Raw.Add(100*l+id,b);
+    if(id==0||!p.Supports(id))continue;
     if(p.Map[l,id]!=null)throw new InvalidDataException();
     p.Map[l,id]=Binding.Decode(b);
    }

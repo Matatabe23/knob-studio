@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 partial class Studio {
  const string VolumeSettings=@"HKEY_CURRENT_USER\Software\KnobStudio";
- int volumeFactor=1;
+ int volumeFactor=1,localFactor=1;
  bool volumeReady,allMedia;
  TextBlock volumeFeedback;
  DispatcherTimer feedbackTimer;
@@ -47,10 +47,10 @@ partial class Studio {
  void StartVolume(){
   try{
    object saved=Registry.GetValue(VolumeSettings,"VolumeFactor",1);
-   if(saved is int&&(int)saved>=1&&(int)saved<=5)volumeFactor=(int)saved;
+   if(saved is int&&(int)saved>=1&&(int)saved<=5)localFactor=volumeFactor=(int)saved;
   }catch{}
   volumeReady=RegisterRawInputDevices(new[]{new RawUsage{page=12,usage=1,flags=0x100,target=win}},1,Marshal.SizeOf(typeof(RawUsage)));
-  if(volumeReady)HwndSource.FromHwnd(win).AddHook(OnVolumeInput);
+
   feedbackTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(850)};
   feedbackTimer.Tick+=delegate{feedbackTimer.Stop();if(volumeFeedback!=null)volumeFeedback.Text="";};
  }
@@ -98,7 +98,7 @@ partial class Studio {
  }
  void SetVolumeFactor(int factor){
   if(factor<1||factor>5)return;
-  volumeFactor=factor;Draw();
+  localFactor=volumeFactor=factor;Draw();
   try{Registry.SetValue(VolumeSettings,"VolumeFactor",factor,RegistryValueKind.DWord);}
   catch{Tell(T("Шаг изменён до закрытия приложения. Windows не сохранила настройку.","The step changed for this session. Windows could not save it."),true);}
  }
@@ -118,7 +118,7 @@ partial class Studio {
    var b=Btn(c,"×"+i,39+(i-1)*74,330,66,42,()=>SetVolumeFactor(value),chosen?Mint:ButtonBg,chosen?Ink:Light,null,16);
    b.IsEnabled=volumeReady||i==1;
   }
-  string text=T("Для всех ручек и всех слоёв. Действует сразу, пока Knob Studio открыта или в трее.","All knobs, all layers. Takes effect immediately while Knob Studio is open or in the tray.");
+  string text=T("Все ручки и слои, пока Knob Studio запущена. Для переноса шага откройте «Память».","All knobs and layers while Knob Studio runs. Open Memory to transfer this setting.");
   if(!volumeReady)text=T("Не удалось подключить управление звуком. Перезапустите Knob Studio.","Volume control unavailable. Restart Knob Studio.");
   else if(paused)text=T("Команды ПК на паузе. Возобновите их в трее, чтобы включить ускорение.","PC actions paused. Resume them from the tray to enable the multiplier.");
   Txt(c,text,39,387,361,14,!volumeReady||paused?Gold:Soft,false,false,74);

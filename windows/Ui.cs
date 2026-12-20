@@ -17,8 +17,8 @@ using Microsoft.Win32;
 using Path=System.Windows.Shapes.Path;
 [assembly:System.Reflection.AssemblyTitle("Knob Studio")]
 [assembly:System.Reflection.AssemblyProduct("Knob Studio")]
-[assembly:System.Reflection.AssemblyVersion("2.4.0.0")]
-partial class Studio:Window {
+[assembly:System.Reflection.AssemblyVersion("2.5.0.0")]
+partial class Studio {
  const string Bg="#101216",PanelBg="#191C22",Line="#30343D",Light="#F3F5FA",Soft="#A2ACBC",Dim="#818B9B",Mint="#73E6C1",Ink="#0A2821",Tint="#203D38",ButtonBg="#262A33",Gold="#FFCA77";
  const double W=1160,H=754;
  Canvas page,editor;
@@ -39,9 +39,10 @@ partial class Studio:Window {
  static void Mark(Canvas c,string glyph,double x,double y,double size=16,string color=Soft){
   var t=Txt(c,glyph,x,y,size+4,size,color,false,true);t.FontFamily=new FontFamily("Segoe MDL2 Assets");
  }
- static ControlTemplate template=(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Grid Background='Transparent'><ContentPresenter/><Border x:Name='glow' CornerRadius='9'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='glow' Property='Background' Value='#18FFFFFF'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='glow' Property='Background' Value='#26000000'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='glow' Property='BorderBrush' Value='#B6FFEA'/><Setter TargetName='glow' Property='BorderThickness' Value='1'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.42'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+ static ControlTemplate template;
+ static ControlTemplate ButtonStyle(){return template??(template=(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Grid Background='Transparent'><ContentPresenter/><Border x:Name='glow' CornerRadius='9'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='glow' Property='Background' Value='#18FFFFFF'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='glow' Property='Background' Value='#26000000'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='glow' Property='BorderBrush' Value='#B6FFEA'/><Setter TargetName='glow' Property='BorderThickness' Value='1'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.42'/></Trigger></ControlTemplate.Triggers></ControlTemplate>"));}
  static Button Hit(Canvas c,double x,double y,double w,double h,string title,Action click,string tip=null){
-  var b=Add(c,new Button{Content=new Canvas{Width=w,Height=h},Template=template,Cursor=Cursors.Hand,FocusVisualStyle=null,ToolTip=tip},x,y,w,h);
+  var b=Add(c,new Button{Content=new Canvas{Width=w,Height=h},Template=ButtonStyle(),Cursor=Cursors.Hand,FocusVisualStyle=null,ToolTip=tip},x,y,w,h);
   System.Windows.Automation.AutomationProperties.SetName(b,string.IsNullOrEmpty(title)?tip??"Button":title);
   b.Click+=delegate{click();};return b;
  }
@@ -83,32 +84,39 @@ partial class Studio:Window {
  }
  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int attr,ref int value,int size);
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+ bool inTray;
+ Window window;
+ readonly Dispatcher Dispatcher=Dispatcher.CurrentDispatcher;
+ bool IsEnabled{get{return window==null||window.IsEnabled;}}
+ bool IsVisible{get{return window!=null&&window.IsVisible;}}
  public Studio(bool test){
-  Title="Knob Studio";FontFamily=new FontFamily("Segoe UI");Background=C(Bg);
-  Width=Math.Min(W+16,SystemParameters.WorkArea.Width);Height=Math.Min(H+39,SystemParameters.WorkArea.Height);
-  MinWidth=Math.Min(870,Width);MinHeight=Math.Min(588,Height);WindowStartupLocation=WindowStartupLocation.CenterScreen;
-  TextOptions.SetTextFormattingMode(this,TextFormattingMode.Ideal);
+  if(test){CreateEditor();Draw();return;}
+  try{eng=(string)Registry.GetValue(OptionsKey,"Language","ru")=="en";}catch{}
+  try{inTray=StartHidden();}catch{}
+ }
+ void CreateEditor(){
+  if(window!=null)return;
+  var area=SystemParameters.WorkArea;
+  window=new Window{
+   Title="Knob Studio",FontFamily=new FontFamily("Segoe UI"),Background=C(Bg),
+   Width=Math.Min(W+16,area.Width),Height=Math.Min(H+39,area.Height),
+   MinWidth=Math.Min(870,area.Width),MinHeight=Math.Min(588,area.Height),
+   WindowStartupLocation=WindowStartupLocation.CenterScreen
+  };
+  TextOptions.SetTextFormattingMode(window,TextFormattingMode.Ideal);
   page=new Canvas{Background=C(Bg),Width=W,Height=H,ClipToBounds=true};
-  Content=new Viewbox{Child=page,Stretch=Stretch.Uniform};
-  SourceInitialized+=delegate{try{int val=1;DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle,20,ref val,4);}catch{}};
-  PreviewKeyDown+=OnKey;
-  Deactivated+=delegate{if(record){record=false;Draw();}};
-  Closing+=(s,e)=>{if(busy&&writing)e.Cancel=true;else if(Changes()>0&&!Ask(T("Закрыть приложение и потерять несохранённые изменения?","Close and discard pending changes?")))e.Cancel=true;};
-  if(!test){
-   try{eng=(string)Registry.GetValue(@"HKEY_CURRENT_USER\Software\KnobStudio","Language","ru")=="en";}catch{}
-   SetupBackground();
-   SourceInitialized+=delegate{
-    var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
-    timer.Tick+=delegate{Scan();};
-    Closed+=delegate{timer.Stop();};
-    timer.Start();
-    Dispatcher.BeginInvoke(new Action(Scan));
-   };
-  }
-  Draw();
+  window.Content=new Viewbox{Child=page,Stretch=Stretch.Uniform};
+  window.SourceInitialized+=delegate{try{int val=1;DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(window).Handle,20,ref val,4);}catch{}};
+  window.PreviewKeyDown+=OnKey;
+  window.Deactivated+=delegate{if(record){record=false;Draw();}};
+  window.Closing+=(s,e)=>{if(busy&&writing)e.Cancel=true;else if(Changes()>0&&!Ask(T("Закрыть приложение и потерять несохранённые изменения?","Close and discard pending changes?")))e.Cancel=true;};
+  window.Closed+=delegate{ExitStudio();};
  }
  void Draw(){
-  volumeFeedback=null;page.Children.Clear();page.IsEnabled=!busy;
+  if(page==null)return;
+  volumeFeedback=null;page.Children.Clear();editor=null;
+  if(inTray)return;
+  page.IsEnabled=!busy;
   Add(page,Logo(),28,20,40,40);
   Txt(page,"Knob Studio",81,23,169,23,Light,true);
   string status=busy?T("Работаю…","Working…"):connected?T("USB подключён","USB connected"):T("Без устройства","Offline");
@@ -130,6 +138,7 @@ partial class Studio:Window {
   string model=T("Клавиши","Keys")+"  "+map.Buttons+"    ·    "+T("Ручки","Knobs")+"  "+map.Dials;
   if(connected)Txt(page,model,53,155,292,14,Soft);
   else Btn(page,model+"    ▾",52,153,225,28,ChooseModel,ButtonBg,Mint,null,13);
+  Btn(page,T("Память","Memory"),252,126,126,42,MemoryDialog,Tint,Mint,"\uE950",14,"#397361",T("Что работает без программы","What works without the app"));
   Txt(page,T("Слой","Layer"),397,136,68,15,Soft,true);
   Box(page,460,126,186,42,11,Bg,Line);
   for(int i=0;i<3;i++){
@@ -144,6 +153,10 @@ partial class Studio:Window {
   Box(page,0,679,W,1,0,Line);
   int count=Changes();
   string desc=busy?(writing?T("Запись и проверка…","Writing and verifying…"):T("Читаю три слоя…","Reading all layers…")):count>0?T("Ожидают записи  ·  ","Pending changes  ·  ")+count:notice??(connected?T("Считаны все три слоя","All three layers loaded"):T("Подключите Mini Keyboard по USB","Connect Mini Keyboard via USB"));
+  if(connected&&!busy&&count==0&&notice==null){
+   int pc=baseMap.LocalKeys().Count();
+   desc=pc==0?T("Считаны все три слоя","All three layers loaded"):T("Считаны 3 слоя   ·   Команды ПК: ","3 layers loaded   ·   PC actions: ")+pc;
+  }
   if(paused&&!busy&&count==0)desc=T("Команды ПК приостановлены","PC actions paused");
   Box(page,31,712,9,9,5,count>0?Gold:connected?Mint:Dim);
   Txt(page,desc,52,705,507,15,count>0?Gold:Soft,true);
