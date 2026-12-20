@@ -16,19 +16,24 @@ partial class Studio{
    Txt(c,state+"   ·   "+Chord(Current.Codes[0]),24,221,251,14,Soft,true);
    Btn(c,T("Изменить","Edit"),289,215,128,34,()=>Configure(a),Tint,Mint,null,14);
   }else Txt(c,T("Действия на компьютере","Computer actions"),24,221,389,16,Light,true);
-  string[] names=T("Happ VPN|Программа|HTTP API|Сценарий|Автокликер","Happ VPN|Application|HTTP API|Scenario|Autoclicker").Split('|');
-  string[] hints=T("Вкл. / выкл.|EXE или PS1|Запрос и JSON|Условия и шаги|Клики с интервалом","On / off|EXE or PS1|Request and JSON|Conditions and steps|Timed clicks").Split('|');
-  string[] icons={"\uE72E","\uE8A7","\uE774","\uE943","\uE962"};
-  string[] kinds={"happ","app","api","flow","click"};
-  for(int j=0;j<5;j++){
-   int i=j;bool on=a!=null&&a.Kind==kinds[i];
-   var b=Hit(c,23+j%2*201,255+j/2*58,193,53,names[i],()=>Configure(on?a:new PcAction{Kind=kinds[i]}));
-   var p=(Canvas)b.Content;Box(p,0,0,193,53,10,on?Tint:ButtonBg,on?"#397361":Line);
-   Mark(p,icons[i],12,16,20,on?Mint:Soft);
-   Txt(p,names[i],45,5,145,15,on?Mint:Light,true);
-   Txt(p,hints[i],45,29,145,12,Soft);
+  string[] categories=T("Запуск|Звук|Работа|Ещё","Launch|Audio|Work|More").Split('|');
+  Box(c,23,255,394,35,8,Bg);
+  for(int j=0;j<4;j++){
+   int group=j;
+   Btn(c,categories[j],26+j*97,258,97,29,()=>{toolGroup=group;Draw();},j==toolGroup?Tint:"Transparent",j==toolGroup?Mint:Soft,null,13,j==toolGroup?"#397361":null);
   }
-  Txt(c,T("Оставьте Knob Studio в трее. Раздел «Память» позволяет переносить Happ и автокликер.","Keep Knob Studio in the tray. Open Memory to transfer Happ and autoclicker settings."),24,427,389,14,Soft,false,false,61);
+  for(int j=0;j<6;j++){
+   int i=toolGroup*6+j;
+   string kind=Tools.Kinds[i],name=ToolNames[i],hint=ToolHints[i];
+   bool on=a!=null&&a.Kind==kind;
+   var b=Hit(c,23+j%2*201,299+j/2*56,193,51,name,()=>Configure(on?a:new PcAction{Kind=kind}),hint);
+   var p=(Canvas)b.Content;
+   Box(p,0,0,193,51,9,on?Tint:ButtonBg,on?"#397361":Line);
+   Mark(p,toolIcons[i],10,15,19,on?Mint:"#91DEC9");
+   Txt(p,name,40,4,149,14,Light,true);
+   Txt(p,hint,40,26,149,12,on?Mint:Soft);
+  }
+  Txt(c,T("Для команд ПК оставьте Knob Studio в трее.","Keep Knob Studio in the tray for PC actions."),24,465,390,13,Soft);
   Btn(c,paused?T("Включить команды","Resume actions"):T("Приостановить","Pause actions"),23,493,193,39,PauseCommands,ButtonBg,Light,null,14,Line);
   Btn(c,T("Свернуть в трей","Minimize to tray"),224,493,193,39,ToTray,Tint,Mint,"\uE74B",14,"#397361");
  }
@@ -40,6 +45,7 @@ partial class Studio{
  void Configure(PcAction a){
   StopClicker();record=false;editing=true;
   try{
+   if(Tools.Custom(a.Kind)){ToolDialog(a);return;}
    if(a.Kind=="click"){ClickerDialog(a);return;}
    var dialog=new Window{Owner=window,WindowStartupLocation=WindowStartupLocation.CenterOwner,Title="Knob Studio   /   "+ControlName(id),Background=C(PanelBg),ResizeMode=ResizeMode.CanMinimize,Width=Math.Min(736,SystemParameters.WorkArea.Width),Height=Math.Min(706,SystemParameters.WorkArea.Height)};
    Canvas c=ActionPanel(a,dialog);

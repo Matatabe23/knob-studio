@@ -36,7 +36,7 @@ partial class Studio {
  }
  string Describe(Binding a){
   if(a==null)return T("Не задано","Unassigned");
-  if(a.Pc!=null)return a.Pc.Kind=="happ"?HappTitle(a.Pc.Target):a.Pc.Title;
+  if(a.Pc!=null)return a.Pc.Kind=="happ"?HappTitle(a.Pc.Target):Tools.Custom(a.Pc.Kind)?ToolDescription(a.Pc):a.Pc.Title;
   int k=a.Codes[0];
   switch(a.Type){
    case 1:return string.Join("  →  ",a.Codes.Select(Chord));
@@ -66,6 +66,7 @@ partial class Studio {
   Binding a=Current;
   allMedia=Turning()&&a!=null&&a.Type==2&&a.Codes[0]!=0xe9&&a.Codes[0]!=0xea;
   tab=a==null?0:a.Pc!=null?4:a.Type==1?(a.Codes.Length>1?3:0):a.Type==2?1:a.Type==3?2:0;
+  if(tab==4)toolGroup=Tools.Group(a.Pc.Kind);
   if(tab==0&&a!=null&&a.Type==1)mods=a.Codes[0]>>8;
   Draw();
  }

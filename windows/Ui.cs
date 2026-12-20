@@ -17,7 +17,7 @@ using Microsoft.Win32;
 using Path=System.Windows.Shapes.Path;
 [assembly:System.Reflection.AssemblyTitle("Knob Studio")]
 [assembly:System.Reflection.AssemblyProduct("Knob Studio")]
-[assembly:System.Reflection.AssemblyVersion("2.6.0.0")]
+[assembly:System.Reflection.AssemblyVersion("2.7.0.0")]
 partial class Studio {
  const string Bg="#101216",PanelBg="#191C22",Line="#30343D",Light="#F3F5FA",Soft="#A2ACBC",Dim="#818B9B",Mint="#73E6C1",Ink="#0A2821",Tint="#203D38",ButtonBg="#262A33",Gold="#FFCA77";
  const double W=1160,H=754;

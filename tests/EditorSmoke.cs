@@ -46,5 +46,5 @@ partial class Studio {
  }
 }
 class EditorSmoke {
- [STAThread] static void Main(){Studio.Smoke();}
+ [STAThread] static void Main(){Studio.Smoke();Studio.CheckTools();}
 }

@@ -128,7 +128,7 @@ partial class Studio {
   int m=code>>8;return (uint)(0x4000|((m&1)<<1)|((m&2)<<1)|((m&4)>>2));
  }
  bool Register(int code){return RegisterHotKey(win,code,OsMods(code),(uint)(124+(code&255)-104));}
- void StopListening(){StopClicker();foreach(int code in listening.Keys)UnregisterHotKey(win,code);listening.Clear();}
+ void StopListening(){StopTools();StopClicker();foreach(int code in listening.Keys)UnregisterHotKey(win,code);listening.Clear();}
  bool CanUse(int code){
   if(listening.ContainsKey(code)||win==IntPtr.Zero)return true;
   if(!Register(code))return false;
@@ -152,8 +152,13 @@ partial class Studio {
   int code=wp.ToInt32();PcAction action;
   if(!listening.TryGetValue(code,out action))return IntPtr.Zero;
   handled=true;
-  if(!closed&&!busy&&!record&&!paused&&connected&&!editing&&IsEnabled)
-   DispatchAction(code,action);
+  if(!closed&&!busy&&!record&&!paused&&connected&&!editing&&IsEnabled){
+   Dispatcher.BeginInvoke(new Action(delegate{
+    PcAction active;
+    if(!closed&&!busy&&!record&&!paused&&connected&&!editing&&IsEnabled&&listening.TryGetValue(code,out active)&&active==action)
+     DispatchAction(code,action);
+   }));
+  }
   return IntPtr.Zero;
  }
  void Notify(string title,string text,bool error){
@@ -171,6 +176,7 @@ partial class Studio {
   return T("Проверьте параметры, права доступа и формат ответа.","Check settings, permissions and response format.");
  }
  async void DispatchAction(int code,PcAction a){
+  if(Tools.Custom(a.Kind)){DispatchTool(code,a);return;}
   if(a.Kind=="click"){ToggleClicker(code,a);return;}
   DateTime now=DateTime.UtcNow;
   bool vpn=a.Kind=="happ"||a.Kind=="flow"&&a.Body.ToUpperInvariant().Contains("HAPP ");
@@ -191,7 +197,7 @@ partial class Studio {
   if(code==0||map.Used(code,pos)||!CanUse(code))
    code=Layout.Triggers().FirstOrDefault(n=>!map.Used(n,pos)&&!baseMap.Used(n,pos)&&CanUse(n));
   if(code==0){Tell(T("Нет свободных сочетаний F13–F24.","No available F13–F24 shortcuts."),true);return;}
-  tab=4;Set(Binding.Local(code,a));
+  toolGroup=Tools.Group(a.Kind);tab=4;Set(Binding.Local(code,a));
  }
  bool CheckAssigned(){
   foreach(int pos in map.LocalKeys()){

@@ -40,6 +40,19 @@ The pad cannot install desktop software by itself. Enable both startup settings 
 
 ## Windows extras
 
+The PC tab includes 24 cards in four categories. Pick a control, choose an action, then click **Assign → Write to device**. Keep the editor running in the tray for PC actions.
+
+| Category | Actions |
+| --- | --- |
+| Launch | Happ VPN, executable or PS1, website, folder, sets of up to eight links or folders, Windows settings |
+| Audio | Default microphone and speakers, master volume, input gain, per-app volume and sound settings |
+| Work | Text snippets, clipboard formatting, PNG screenshots, window management, timer, stopwatch |
+| More | Autoclicker, shared counter, Game Bar shortcuts, PC status, HTTP and scenarios |
+
+Choose **Audio → App volume**, enter an executable name or leave it blank for the foreground app, and choose a step. **Assign entire knob** configures down, mute toggle and up. Use the same feature for master volume, microphone level or a counter. The app must have a session on the default audio output. Muting the default input does not affect apps using a different microphone.
+
+Text snippets expand `{date}`, `{time}`, `{year}` and `{day}`. Clipboard tools replace clipboard contents. Window-area captures include overlapping windows. Timers stop on action pause, reconnection or hotkey registration changes. Counter labels share values until exit. Game Bar shortcuts work as hardware bindings if Windows Game Bar is enabled. Other new actions remain local to the Windows account.
+
 - **Volume step** — select a knob direction, choose **Media**, then **Volume up** or **Volume down**. Start at ×3. The multiplier applies immediately across knobs and layers.
 - **VPN** — select a server in Happ, then choose a key → **PC** → **Happ VPN** → **Toggle VPN** → **Assign**.
 - **Autoclicker** — set a mouse button and interval in milliseconds. Use the same key or Esc to stop.

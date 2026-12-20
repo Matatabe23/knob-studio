@@ -35,6 +35,7 @@ public class PcAction {
  }
  public void Validate(){
   if(string.IsNullOrWhiteSpace(Title)||Title.Length>36||Title.Any(char.IsControl)||Target.Length>2048||Args.Length>4000||Body.Length>16000||Headers.Length>4000||Field.Length>256)throw new FormatException("Input");
+  if(Tools.Custom(Kind)){Tools.Validate(this);return;}
   if(Kind=="click"){
    int ms;if(!new[]{"left","right","middle"}.Contains(Target)||!int.TryParse(Args,out ms)||ms<20||ms>60000)throw new FormatException("Interval");
   }else if(Kind=="happ"){
@@ -125,6 +126,7 @@ public class PcAction {
  }
  public string Run(bool en){
   Validate();
+  if(Tools.Custom(Kind)||Kind=="click")throw new InvalidOperationException();
   if(Kind=="happ")return Happ(Target,en);
   if(Kind=="app"){
    if(!File.Exists(Target))throw new FileNotFoundException("EXE / PS1");

@@ -16,7 +16,7 @@ import tempfile
 from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, HTTPSHandler, Request
 
-VERSION = (2, 6, 0)
+VERSION = (2, 7, 0)
 REPO = "Matatabe23/knob-studio"
 
 
