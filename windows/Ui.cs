@@ -17,7 +17,7 @@ using Microsoft.Win32;
 using Path=System.Windows.Shapes.Path;
 [assembly:System.Reflection.AssemblyTitle("Knob Studio")]
 [assembly:System.Reflection.AssemblyProduct("Knob Studio")]
-[assembly:System.Reflection.AssemblyVersion("2.3.0.0")]
+[assembly:System.Reflection.AssemblyVersion("2.4.0.0")]
 partial class Studio:Window {
  const string Bg="#101216",PanelBg="#191C22",Line="#30343D",Light="#F3F5FA",Soft="#A2ACBC",Dim="#818B9B",Mint="#73E6C1",Ink="#0A2821",Tint="#203D38",ButtonBg="#262A33",Gold="#FFCA77";
  const double W=1160,H=754;
@@ -127,7 +127,9 @@ partial class Studio:Window {
   Box(page,0,79,W,1,0,Line);
   Box(page,28,102,644,555,18,PanelBg,Line);
   Txt(page,"Mini Keyboard",52,121,254,23,Light,true);
-  Txt(page,T("12 клавиш  ·  2 регулятора","12 keys  ·  2 knobs"),53,155,292,14,Soft);
+  string model=T("Клавиши","Keys")+"  "+map.Buttons+"    ·    "+T("Ручки","Knobs")+"  "+map.Dials;
+  if(connected)Txt(page,model,53,155,292,14,Soft);
+  else Btn(page,model+"    ▾",52,153,225,28,ChooseModel,ButtonBg,Mint,null,13);
   Txt(page,T("Слой","Layer"),397,136,68,15,Soft,true);
   Box(page,460,126,186,42,11,Bg,Line);
   for(int i=0;i<3;i++){
@@ -149,6 +151,26 @@ partial class Studio:Window {
   Btn(page,T("Сбросить правки","Revert all"),792,694,119,45,UndoAll,PanelBg,Light,null,12,Line).IsEnabled=count>0;
   Btn(page,T("Записать в память","Write to device"),921,694,211,45,Write,Mint,Ink,"\uE896",15).IsEnabled=count>0&&connected;
  }
+ void ChooseModel(){
+  if(connected||busy)return;
+  var menu=new ContextMenu();
+  for(int n=1;n<=15;n++){
+   int keys=n;
+   var item=new MenuItem{Header=T("Клавиши","Keys")+"   "+n,IsChecked=map.Buttons==n};
+   menu.Items.Add(item);
+   for(int i=0;i<=3;i++){
+    int knobs=i;
+    var option=new MenuItem{Header=T("Ручки","Knobs")+"   "+i,IsChecked=map.Buttons==n&&map.Dials==i};
+    option.Click+=delegate{
+     if(connected||busy||map.Buttons==keys&&map.Dials==knobs)return;
+     if(Changes()>0&&!Ask(T("Сменить модель и сбросить правки?","Change model and discard edits?")))return;
+     baseMap=new Layout(keys,knobs);map=baseMap.Copy();layer=0;Select(1);
+    };
+    item.Items.Add(option);
+   }
+  }
+  menu.IsOpen=true;
+ }
  void Board(){
   Box(page,48,192,604,320,13,"#13161B","#292D35");
   for(int i=0;i<33;i++)for(int j=0;j<17;j++)if(i<4||i>28||j<2||j>14)
@@ -159,10 +181,15 @@ partial class Studio:Window {
   shell.Effect=new DropShadowEffect{BlurRadius=20,Direction=270,ShadowDepth=8,Opacity=.48};
   Box(c,3,3,494,269,21,"#20232B","#191C23").Background=Grad("#2E333C","#242830",60);
   for(int j=0;j<4;j++)Box(c,10+(j%2)*475,10+(j/2)*250,5,5,3,"#171A20","#454A53",.8);
-  for(int i=0;i<12;i++){
+  int cols=map.Buttons<=3?map.Buttons:map.Buttons==4?2:map.Buttons<=9?3:map.Buttons<=12?4:5;
+  int rows=(map.Buttons+cols-1)/cols;
+  double width=map.Dials==0?500:375;
+  double scale=Math.Min(1.0,(width-35)/(85*cols));
+  for(int i=0;i<map.Buttons;i++){
    int k=i+1;bool on=k==id;var a=map.Map[layer,k];
    string label=Short(a);
-   var key=Hit(c,20+i%4*85,18+i/4*81,80,78,ControlName(k),()=>Select(k),ControlName(k)+"  ·  "+Describe(a));
+   var key=Hit(c,(width-(cols*85-5)*scale)/2+i%cols*85*scale,(276-(rows*81-3)*scale)/2+i/cols*81*scale,80,78,ControlName(k),()=>Select(k),ControlName(k)+"  ·  "+Describe(a));
+   key.RenderTransform=new ScaleTransform(scale,scale);
    var v=(Canvas)key.Content;
    Box(v,0,0,80,78,11,"#101217",on?Mint:"#15171D",on?1.8:1);
    Box(v,3,3,74,72,9,"#22252C").Background=Grad(on?"#77D4B7":"#464B58",on?"#3F9781":"#292D36");
@@ -172,10 +199,13 @@ partial class Studio:Window {
    var tx=Txt(v,label,7,label.Length<=2?22:29,66,label.Length<=2?23:label.Length<=6?15:12,on?Ink:Light,true,true);
    if(label.Length>7)tx.ToolTip=Describe(a);
   }
-  Box(c,370,19,1,238,0,"#171A20");
-  for(int i=0;i<2;i++){
-   int n=16+i*3;int y=14+125*i;
-   var dial=Area(c,384,y,104,121);
+  if(map.Dials>0)Box(c,370,19,1,238,0,"#171A20");
+  for(int i=0;i<map.Dials;i++){
+   int n=16+i*3;
+   double size=map.Dials==3?.69:1;
+   double y=138+(i-(map.Dials-1)*.5)*125*size-60*size;
+   var dial=Area(c,436-52*size,y,104,121);
+   dial.RenderTransform=new ScaleTransform(size,size);
    bool on=id>=n&&id<=n+2;
    Box(dial,5,2,94,94,47,Bg,on?Mint:"#494E59",1.5);
    for(int tick=0;tick<36;tick++){
@@ -193,12 +223,13 @@ partial class Studio:Window {
     else Mark(p,j==0?"\uE7A7":"\uE7A6",8,100,14,id==k?Ink:Soft);
    }
   }
-  for(int row=0;row<2;row++){
-   int y=527+row*48;
-   Txt(page,"K"+(row+1),54,y+9,43,15,Soft,true);
+  if(map.Dials==0)Txt(page,T("Выберите клавишу на схеме","Select a key on the pad"),56,555,460,17,Soft);
+  for(int row=0;row<map.Dials;row++){
+   int y=map.Dials==3?521+row*33:map.Dials==1?551:527+row*48;
+   Txt(page,"K"+(row+1),54,y+(map.Dials==3?4:9),43,15,Soft,true);
    for(int j=0;j<3;j++){
     int k=16+row*3+j;bool on=k==id;var a=map.Map[layer,k];
-    var b=Btn(page,Short(a,true),99+j*143,y,135,39,()=>Select(k),on?Tint:ButtonBg,on?Mint:Light,j==0?"\uE7A7":j==1?"\uECCA":"\uE7A6",13,on?"#397361":Line,ControlName(k)+"  ·  "+Describe(a));
+    var b=Btn(page,Short(a,true),99+j*143,y,135,map.Dials==3?29:39,()=>Select(k),on?Tint:ButtonBg,on?Mint:Light,j==0?"\uE7A7":j==1?"\uECCA":"\uE7A6",13,on?"#397361":Line,ControlName(k)+"  ·  "+Describe(a));
     if(!Binding.Same(a,baseMap.Map[layer,k]))Box((Canvas)b.Content,123,5,6,6,3,Gold);
    }
   }
@@ -207,6 +238,6 @@ partial class Studio:Window {
   Mark(lc,"\uE706",43,16,21,id==0?Mint:Light);
   Txt(lc,T("Подсветка","Lighting"),4,50,103,14,id==0?Mint:Light,true,true);
   if(!Binding.Same(map.Map[layer,0],baseMap.Map[layer,0]))Box(lc,95,9,7,7,4,Gold);
-  Txt(page,T("K1 и K2   ·   Поворот влево, нажатие, поворот вправо","K1 and K2   ·   Turn left, press, turn right"),53,625,594,13,Soft);
+  if(map.Dials>0)Txt(page,T("Поворот влево   ·   Нажатие   ·   Поворот вправо","Turn left   ·   Press   ·   Turn right"),53,625,594,13,Soft);
  }
 }

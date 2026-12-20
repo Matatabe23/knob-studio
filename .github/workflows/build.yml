@@ -21,7 +21,12 @@ jobs:
           persist-credentials: false
       - name: Simulate USB and build portable EXE
         shell: pwsh
-        run: ./windows/build.ps1
+        run: |
+          ./windows/build.ps1
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path dist/KnobStudio.exe).Path).Version.ToString(3)
+            if ("v$version" -cne $env:GITHUB_REF_NAME) { throw 'Windows version differs from release tag' }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Windows
@@ -80,5 +85,5 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Knob Studio $TAG" --generate-notes \
-            --notes "Windows: KnobStudio.exe. Mac (preview): arm64 for Apple Silicon, x86_64 for Intel. See README for supported features. Builds are not notarized." \
+            --notes "Windows — **KnobStudio.exe** · Apple Silicon — **arm64.zip** · Intel — **x86_64.zip**. macOS preview, hardware editor only. See the [guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) for compatibility and update details. Packages are not notarized." \
             "${files[@]}" SHA256SUMS.txt

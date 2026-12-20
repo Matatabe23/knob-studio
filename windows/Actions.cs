@@ -58,7 +58,7 @@ partial class Studio {
  }
  string ControlName(int k){
   if(k==0)return T("Подсветка","Lighting");
-  if(k<=12)return T("Клавиша ","Key ")+k.ToString("00");
+  if(k<=15)return T("Клавиша ","Key ")+k.ToString("00");
   return "K"+(1+(k-16)/3)+"   ·   "+T("Влево|Нажатие|Вправо","Turn left|Press|Turn right").Split('|')[(k-16)%3];
  }
  void Select(int k){

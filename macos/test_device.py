@@ -4,6 +4,8 @@ from device import Action, DeviceError, Pad, SLOTS, dump_profile, load_profile
 
 
 class Fake:
+    model = (12, 2)
+
     def __init__(self):
         self.replies = []
         self.saved = {}
@@ -14,7 +16,7 @@ class Fake:
 
     def write(self, packet):
         if packet[1] == 251:
-            self.replies.append(bytes([3, 251, 12, 2]).ljust(65, b'\0'))
+            self.replies.append(bytes([3, 251, *self.model]).ljust(65, b'\0'))
         elif packet[1] == 250:
             layer = packet[4]
             for key in range(24, 0, -1):
@@ -50,8 +52,29 @@ class Protocol(unittest.TestCase):
             pad.write(original, plan)
         self.assertEqual(len(fake.writes), 7)
 
+    @patch('device.time.sleep')
+    def test_models(self, sleep):
+        fake = Fake()
+        pad = Pad(fake)
+        for keys in range(1, 16):
+            for knobs in range(4):
+                fake.model = keys, knobs
+                base = pad.read()
+                self.assertEqual(len(base), (keys+3*knobs)*3)
+                plan = base.copy()
+                plan[1,plan.ids[-1]] = Action(2, (233,))
+                imported = load_profile(dump_profile(plan))
+                self.assertEqual(imported.model, fake.model)
+                self.assertEqual(pad.write(base, imported), plan)
+        fake.model = 3, 1
+        with self.assertRaisesRegex(DeviceError,'model'):
+            pad.write(base, plan)
+        fake.model = 16, 3
+        with self.assertRaisesRegex(DeviceError,'model'):
+            pad.read()
+
     def test_bad_profile(self):
-        for row in ('0 1 1 0 42', '1 254 1 0 4', '1 2 9 0 104', '1 1 1 6100 4'):
+        for row in ('1 13 1 0 42', '1 22 1 0 42', '0 1 1 0 42', '1 254 1 0 4', '1 2 9 0 104', '1 1 1 6100 4'):
             with self.assertRaises(DeviceError):
                 load_profile("KnobStudio 12+2 v1\n" + row)
 

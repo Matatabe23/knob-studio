@@ -102,7 +102,7 @@ partial class Studio {
   try{Registry.SetValue(VolumeSettings,"VolumeFactor",factor,RegistryValueKind.DWord);}
   catch{Tell(T("Шаг изменён до закрытия приложения. Windows не сохранила настройку.","The step changed for this session. Windows could not save it."),true);}
  }
- bool Turning(){return id==16||id==18||id==19||id==21;}
+ bool Turning(){return id==16||id==18||id==19||id==21||id==22||id==24;}
  void VolumePanel(){
   var c=editor;var a=Current;
   for(int i=0;i<2;i++){
@@ -118,7 +118,7 @@ partial class Studio {
    var b=Btn(c,"×"+i,39+(i-1)*74,330,66,42,()=>SetVolumeFactor(value),chosen?Mint:ButtonBg,chosen?Ink:Light,null,16);
    b.IsEnabled=volumeReady||i==1;
   }
-  string text=T("Для обеих ручек и всех слоёв. Действует сразу, пока Knob Studio открыта или в трее.","Both knobs, all layers. Takes effect immediately while Knob Studio is open or in the tray.");
+  string text=T("Для всех ручек и всех слоёв. Действует сразу, пока Knob Studio открыта или в трее.","All knobs, all layers. Takes effect immediately while Knob Studio is open or in the tray.");
   if(!volumeReady)text=T("Не удалось подключить управление звуком. Перезапустите Knob Studio.","Volume control unavailable. Restart Knob Studio.");
   else if(paused)text=T("Команды ПК на паузе. Возобновите их в трее, чтобы включить ускорение.","PC actions paused. Resume them from the tray to enable the multiplier.");
   Txt(c,text,39,387,361,14,!volumeReady||paused?Gold:Soft,false,false,74);

@@ -1,3 +1,4 @@
 PySide6-Essentials==6.8.3
 hidapi==0.14.0.post4
 pyinstaller==6.14.2
+certifi==2025.11.12

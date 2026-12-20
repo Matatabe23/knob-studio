@@ -22,19 +22,20 @@ class LocalStore {
   return ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser);
  }
  public class Entry{public int Key,Code;public PcAction Action;}
- public static Layout Decode(byte[] protectedData){
-  var result=new Layout();if(protectedData==null)return result;
+ public static Layout Decode(byte[] protectedData,Layout model){
+  var result=model.Empty();if(protectedData==null)return result;
   string json=Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedData,null,DataProtectionScope.CurrentUser));
   var list=new JavaScriptSerializer{MaxJsonLength=4000000,RecursionLimit=10}.Deserialize<Entry[]>(json);
-  if(list.Length>54)throw new InvalidDataException();
+  if(list.Length>72)throw new InvalidDataException();
   foreach(var item in list){
    if(!result.Positions().Contains(item.Key)||!Layout.Triggers().Contains(item.Code))throw new InvalidDataException();
    item.Action.Validate();result.Map[item.Key/100,item.Key%100]=Binding.Local(item.Code,item.Action);
   }
   return result;
  }
- public static Layout Load(){return Decode(Registry.GetValue(key,"Commands",null) as byte[]);}
- public static void Save(byte[] data){Registry.SetValue(key,"Commands",data,RegistryValueKind.Binary);}
+ static string Name(Layout model){return model.Model=="12+2"?"Commands":"Commands-"+model.Model;}
+ public static Layout Load(Layout model){return Decode(Registry.GetValue(key,Name(model),null) as byte[],model);}
+ public static void Save(Layout model,byte[] data){Registry.SetValue(key,Name(model),data,RegistryValueKind.Binary);}
 }
 partial class Studio {
  [DllImport("user32.dll",SetLastError=true)] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mod,uint key);
@@ -52,16 +53,36 @@ partial class Studio {
    StartVolume();
    tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location),Text="Knob Studio",Visible=true};
    tray.DoubleClick+=delegate{Restore();};
+   Dispatcher.BeginInvoke(new Action(CheckUpdates));
    TrayMenu();
   };
   Closed+=delegate{StopListening();if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}};
  }
+ string updateFolder;
+ bool checking;
+ async void CheckUpdates(){
+  if(checking)return;
+  checking=true;
+  try{
+   var version=typeof(Studio).Assembly.GetName().Version;
+   string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+   updateFolder=await Task.Run(()=>Updater.Download(version,root));
+   if(updateFolder!=null)Notify(T("Обновление загружено","Update downloaded"),updateFolder,false);
+   else if(manualUpdate)Notify("Knob Studio",T("Установлена последняя версия","Already up to date"),false);
+  }catch{if(manualUpdate)Notify("Knob Studio",T("Не удалось проверить или скачать обновление","Update check or download failed"),true);}
+  finally{checking=false;manualUpdate=false;TrayMenu();}
+ }
+ bool manualUpdate;
  void TrayMenu(){
   if(tray==null)return;
   var menu=new Forms.ContextMenuStrip();
   menu.Items.Add(T("Открыть Knob Studio","Open Knob Studio"),null,delegate{Restore();});
   menu.Items.Add(T("Настройки запуска","Startup settings"),null,delegate{Restore();StartupSettings();});
   menu.Items.Add(paused?T("Включить команды ПК","Resume PC actions"):T("Приостановить команды ПК","Pause PC actions"),null,delegate{PauseCommands();});
+  if(updateFolder!=null)menu.Items.Add(T("Открыть папку обновления","Open update folder"),null,delegate{
+   try{System.Diagnostics.Process.Start("explorer.exe","\""+updateFolder+"\"");}catch{Tell(updateFolder);}
+  });
+  else menu.Items.Add(T("Проверить обновления","Check for updates"),null,delegate{manualUpdate=true;CheckUpdates();});
   menu.Items.Add(T("Выход","Exit"),null,delegate{Restore();Close();});
   var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;if(old!=null)old.Dispose();
  }

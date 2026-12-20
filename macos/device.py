@@ -1,10 +1,29 @@
 """USB protocol and the portable .knob format. No system-wide input hooks."""
 from dataclasses import dataclass
 import time
+import re
 
-IDS = (*range(1, 13), *range(16, 22))
-SLOTS = [(layer, key) for layer in (1, 2, 3) for key in IDS]
-HEADER = "KnobStudio 12+2 v1"
+DEFAULT = (12, 2)
+
+
+def controls(model):
+    keys, knobs = model
+    require(1 <= keys <= 15 and 0 <= knobs <= 3, 'model')
+    return (*range(1, keys+1), *range(16, 16+3*knobs))
+
+
+class Layout(dict):
+    def __init__(self, model=DEFAULT, data=()):
+        super().__init__(data)
+        self.model = model
+        self.ids = controls(model)
+
+    def copy(self):
+        return Layout(self.model, self)
+
+
+IDS = tuple(range(1, 25))
+SLOTS = [(layer, key) for layer in (1, 2, 3) for key in (*range(1, 13), *range(16, 22))]
 MEDIA = (233, 234, 226, 205, 182, 181, 183, 111, 112, 402, 404, 394,
          547, 548, 549, 551, 338, 339, 340, 341)
 MOUSE = (1, 2, 4, 256, 512, 0x1100, 0x1200, 0x2100, 0x2200, 0x4100, 0x4200)
@@ -81,14 +100,16 @@ class Action:
 
 def load_profile(text):
     lines = text.lstrip('\ufeff').splitlines()
-    require(2 <= len(lines) <= 58 and lines[0] == HEADER)
-    result = {}
+    require(2 <= len(lines) <= 76)
+    match = re.fullmatch(r'KnobStudio ([1-9]|1[0-5])\+([0-3]) v1', lines[0])
+    require(match)
+    result = Layout(tuple(map(int, match.groups())))
     for line in lines[1:]:
         fields = line.split()
         require(5 <= len(fields) <= 22 and all(s.isdecimal() and len(s) <= 5 for s in fields))
         layer, key, kind, delay, *codes = map(int, fields)
         slot = layer, key
-        require(slot not in result)
+        require(slot not in result and (not key or key in result.ids))
         result[slot] = Action(kind, tuple(codes), delay)
         result[slot].validate(slot)
     return result
@@ -96,8 +117,11 @@ def load_profile(text):
 
 def dump_profile(layout):
     require(layout)
-    lines = [HEADER]
+    model = getattr(layout, 'model', DEFAULT)
+    ids = controls(model)
+    lines = [f"KnobStudio {model[0]}+{model[1]} v1"]
     for slot, act in sorted(layout.items()):
+        require(not slot[1] or slot[1] in ids)
         act.validate(slot)
         lines.append(' '.join(map(str, (*slot, act.kind, act.delay, *act.values))))
     return '\n'.join(lines) + '\n'
@@ -119,23 +143,24 @@ class Pad:
     def read(self):
         self.send([3, 251, 251, 251])
         version = self.receive()
-        require(version[1:4] == bytes([251, 12, 2]) and version[4] <= 9, "model")
-        layout = {}
+        require(version[1] == 251 and version[4] <= 9, "model")
+        layout = Layout((version[2], version[3]))
         for layer in (1, 2, 3):
             self.send([3, 250, 15, 3, layer])
             for _ in range(24):
                 msg = self.receive()
                 require(msg[1] == 250 and msg[3] == layer, "usb")
-                if msg[2] in IDS:
+                if msg[2] in layout.ids:
                     slot = layer, msg[2]
                     require(slot not in layout, "usb")
                     layout[slot] = Action.decode(msg)
-        require(len(layout) == 54, "usb")
+        require(len(layout) == 3*len(layout.ids), "usb")
         return layout
 
     def write(self, baseline, layout):
         changes = {slot: act for slot, act in layout.items() if act != baseline.get(slot)}
         before = self.read()
+        require(before.model == baseline.model == getattr(layout, 'model', DEFAULT), 'model')
         packets = []
         for slot, act in sorted(changes.items()):
             if slot[1]:
@@ -150,6 +175,7 @@ class Pad:
                 self.send([3, 253, 254, 255])
                 time.sleep(.25)
         actual = self.read()
+        require(actual.model == before.model, "verify")
         for slot, act in changes.items():
             if slot[1]:
                 require(actual.get(slot) == act, "verify")

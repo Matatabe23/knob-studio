@@ -3,7 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 arch=${1:-$(uname -m)}
 test "$(uname -m)" = "$arch"
-python -m unittest -v test_device
+if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
+  version=$(python -c 'from updates import VERSION; print("v"+".".join(map(str,VERSION)))')
+  test "$version" = "$GITHUB_REF_NAME"
+fi
+python -m unittest -v test_device test_updates
 export QT_QPA_PLATFORM=offscreen
 python studio.py --smoke
 python -m PyInstaller --clean --noconfirm --windowed --onedir \

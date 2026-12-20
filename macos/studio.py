@@ -1,11 +1,14 @@
 """Knob Studio for macOS. Hardware assignments only."""
 import sys
+import threading
+from queue import SimpleQueue
+import updates
 from pathlib import Path
 from PySide6.QtCore import QSettings, QThread, Signal, Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
     QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
-from device import Action, DeviceError, IDS, MEDIA, MOUSE, communicate, load_profile, dump_profile
+from device import Action, DeviceError, Layout, MEDIA, MOUSE, communicate, load_profile, dump_profile
 
 KEYS = {i + 4: chr(65+i) for i in range(26)}
 KEYS.update(enumerate('1234567890', 30))
@@ -86,12 +89,34 @@ class Studio(QMainWindow):
         self.resize(1140, 715)
         self.settings = QSettings("KnobStudio", "MiniKeyboard")
         self.en = self.settings.value('language', 'ru') == 'en'
-        self.base, self.plan, self.layer, self.key = {}, {}, 1, 1
+        self.base, self.plan, self.layer, self.key = Layout(), Layout(), 1, 1
         self.job = None
         self.status = ''
         self.make_ui()
         if not demo:
             QTimer.singleShot(0, self.read_device)
+            self.results = SimpleQueue()
+            self.timer = QTimer(self)
+            self.timer.timeout.connect(self.check_download)
+            self.timer.start(1000)
+            threading.Thread(target=self.download_update, args=(self.results,), daemon=True).start()
+
+    @staticmethod
+    def download_update(results):
+        try:
+            results.put(updates.check())
+        except Exception:
+            results.put(None)
+
+    def check_download(self):
+        if self.results.empty() or self.job or QApplication.activeModalWidget():
+            return
+        self.timer.stop()
+        path = self.results.get()
+        if path:
+            QMessageBox.information(self, "Knob Studio", self.t(
+                "Обновление загружено. Откройте архив после выхода из программы.",
+                "Update downloaded. Open the archive after quitting the app.") + "\n\n" + str(path))
 
     def t(self, ru, en):
         return en if self.en else ru
@@ -105,6 +130,14 @@ class Studio(QMainWindow):
     @property
     def slot(self):
         return self.layer, self.key
+
+    def change_model(self, index):
+        model = self.models.itemData(index)
+        if self.base or self.changes() or self.job or model == self.plan.model:
+            return
+        self.base, self.plan = Layout(model), Layout(model)
+        self.layer, self.key = 1, 1
+        self.make_ui()
 
     def make_ui(self):
         t = self.t
@@ -136,7 +169,15 @@ class Studio(QMainWindow):
         content.addWidget(right, 5)
         l = QVBoxLayout(left)
         l.setContentsMargins(19,22,19,22)
-        top = row(self.label("Mini Keyboard  12 + 2","value"))
+        keys, knobs = self.plan.model
+        self.models = QComboBox()
+        for n in range(1, 16):
+            for d in range(4):
+                self.models.addItem(f'{n} + {d}', (n,d))
+        self.models.setCurrentIndex((keys-1)*4+knobs)
+        self.models.activated.connect(self.change_model)
+        self.models.setToolTip(t('Клавиши + ручки','Keys + knobs'))
+        top = row(self.label("Mini Keyboard","value"), self.models)
         top.addStretch()
         top.addWidget(QLabel(t("Слой","Layer")))
         self.layers = []
@@ -150,17 +191,19 @@ class Studio(QMainWindow):
         grid.setSpacing(8)
         l.addLayout(grid, 1)
         self.controls = {}
-        for k in IDS:
+        cols = keys if keys<=3 else 2 if keys==4 else 3 if keys<=9 else 4 if keys<=12 else 5
+        for k in self.plan.ids:
             b = button("",lambda k=k:self.select(self.layer,k))
             self.controls[k] = b
             b.setCheckable(True)
             if k < 16:
                 b.setObjectName('cap')
-                b.setMinimumSize(104,76)
-                grid.addWidget(b,(k-1)//4,(k-1)%4)
-        for i in range(2):
+                b.setMinimumSize(86,72)
+                grid.addWidget(b,(k-1)//cols,(k-1)%cols)
+        for i in range(knobs):
             l.addLayout(row(QLabel('K'+str(i+1)),*[self.controls[j] for j in range(16+3*i,19+3*i)]))
-        l.addWidget(self.label(t("↶ Влево     ● Нажатие     ↷ Вправо","↶ Turn left     ● Press     ↷ Turn right")))
+        if knobs:
+            l.addWidget(self.label(t("↶ Влево     ● Нажатие     ↷ Вправо","↶ Turn left     ● Press     ↷ Turn right")))
         r = QVBoxLayout(right)
         r.setContentsMargins(18,18,18,18)
         self.title = self.label("",'value')
@@ -261,6 +304,7 @@ class Studio(QMainWindow):
     def update_ui(self):
         t = self.t
         pending = self.changes()
+        self.models.setEnabled(not self.base and not pending)
         for n,b in enumerate(self.layers,1):
             b.setChecked(n==self.layer)
             b.setText(str(n)+(' •' if any(s[0]==n for s in pending) else ''))
@@ -339,8 +383,14 @@ class Studio(QMainWindow):
             imported = load_profile(Path(path).read_text(encoding='utf-8-sig'))
             if self.changes() and not self.ask(self.t("Заменить правки?","Replace edits?")):
                 return
-            self.plan = {**self.base,**imported}
-            self.select(*self.slot)
+            if self.base and self.base.model != imported.model:
+                raise DeviceError("model")
+            if not self.base:
+                self.base = Layout(imported.model)
+            self.plan = self.base.copy()
+            self.plan.update(imported)
+            self.layer, self.key = 1, 1
+            self.make_ui()
         except (ValueError,OSError,DeviceError):
             QMessageBox.warning(self,'Knob Studio',self.t('Ошибка профиля','Invalid profile'))
 
@@ -381,18 +431,28 @@ class Studio(QMainWindow):
         if error:
             self.status = {'missing':t("Подключите Mini Keyboard и нажмите «Считать по USB»","Connect the pad and click Read USB"),
                 'multiple':t('Оставьте один контроллер','Connect only one pad'),
-                'model':t('Требуется модель 12 + 2','Incompatible model'),
+                'model':t('Несовместимая модель','Incompatible model'),
                 'conflict':t('Назначения изменились. Считайте заново.','Device changed. Read again.'),
                 'verify':t('Запись не подтверждена. Считайте заново.','Verification failed. Read again.')
             }.get(error,t('Ошибка USB. Проверьте доступ и кабель.','USB error. Check permissions and cable.'))
             if self.writing:
                 QMessageBox.warning(self,'Knob Studio',self.status)
         else:
+            if self.pending and self.plan.model != layout.model and not self.ask(t(
+                    "Другая модель. Сбросить правки?", "Different model. Discard edits?")):
+                self.status = t("Сохраните правки и повторите чтение", "Save changes and read again")
+                self.base = Layout(self.plan.model)
+                self.update_ui()
+                return
+            if self.plan.model != layout.model:
+                self.pending = {}
+                self.key = 1
             self.base = layout
             self.plan = layout.copy()
             if not self.writing:
                 self.plan.update(self.pending)
             self.status = t("Считаны три слоя","Three layers loaded") if not self.writing else t("Запись завершена","Write complete")
+            self.make_ui()
         self.select(*self.slot)
 
     def closeEvent(self,event):
@@ -415,6 +475,11 @@ if __name__ == '__main__':
         window.assign_key()
         window.append_step()
         assert len(window.plan[3,21].values) == 2
+        window.base, window.plan = Layout((15,3)), Layout((15,3))
+        window.make_ui()
+        window.select(2, 24)
+        window.assign_key()
+        assert len(window.controls) == 24 and (2,24) in window.plan
         app.processEvents()
         sys.exit(0)
     sys.exit(app.exec())
