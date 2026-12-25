@@ -30,6 +30,8 @@ A **12 + 2** pad was read over USB on Windows. Other sizes were simulated. The I
 
 Once written, keyboard, media, mouse and macro assignments work with Knob Studio closed. Windows **Presets** includes 46 individual assignments and 7 three-action knob sets. Use the taskbar app category to bind a pinned app by position via Win+number. Repeat a keyboard macro up to 18 total steps using ×2, ×3 or Fill. Both editors can copy a layer while preserving lighting and skipping F13–F24 shortcuts.
 
+For dedicated app shortcuts on Windows, select a key or knob action → **Keys → F13–F20**, then click the desired function key. You can add Ctrl, Shift, Alt or Win. Click **Write to device**, then press the device button in your target app's shortcut settings. These keys are usually absent from ordinary keyboards, keeping your everyday keys free. The target app must support these function keys. F13–F24 are also available through **Choose key** (in the key list on Mac). Click **Shortcuts** to return to the copy, paste and other quick picks.
+
 ## Transfer settings between Windows PCs
 
 On the tested 12 + 2 firmware (version byte zero), **Memory → Save to device** stores a compact set in unused position 13 of layer 1. This experimental feature checks all 72 records before and after the write. Unknown data at the spare position blocks saving. The set covers volume step, language, the first Happ command and the first autoclicker in layer and key order. Save again after changes. **Clear saved set** restores the original spare position without erasing keys or local approvals.

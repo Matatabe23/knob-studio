@@ -10,6 +10,7 @@ partial class Studio {
  int layer=0,id=1,tab=0;
  int mods=0;
  bool record=false;
+ bool functionKeys=true;
  Layout map=new Layout(),baseMap=new Layout();
  Binding Current{get{return map.Map[layer,id];}}
  int Changes(){return map.Diff(baseMap);}
@@ -122,12 +123,16 @@ partial class Studio {
     Set(Binding.Keys(new[]{mods*256+key}));
    },on?Tint:ButtonBg,on?Mint:Light,null,14,on?"#397361":Line);
   }
-  Txt(c,T("Быстрый выбор","Quick picks"),24,398,360,14,Soft,true);
-  string[] names=T("Копировать|Вставить|Вырезать|Отменить|Сохранить|Скриншот","Copy|Paste|Cut|Undo|Save|Screenshot").Split('|');
-  int[] quick={262,281,283,285,278,10*256+22};
-  for(int j=0;j<6;j++){
+  Btn(c,"F13–F20",23,394,194,27,()=>{functionKeys=true;Draw();},functionKeys?Tint:ButtonBg,functionKeys?Mint:Soft,null,13);
+  Btn(c,T("Сочетания","Shortcuts"),223,394,194,27,()=>{functionKeys=false;Draw();},functionKeys?ButtonBg:Tint,functionKeys?Soft:Mint,null,13);
+  string[] names=functionKeys?Enumerable.Range(13,8).Select(n=>"F"+n).ToArray():T("Копировать|Вставить|Вырезать|Отменить|Сохранить|Скриншот","Copy|Paste|Cut|Undo|Save|Screenshot").Split('|');
+  int[] quick=functionKeys?Enumerable.Range(104,8).Select(k=>mods*256+k).ToArray():new[]{262,281,283,285,278,10*256+22};
+  int columns=functionKeys?4:3;
+  double step=functionKeys?100:133;
+  for(int j=0;j<quick.Length;j++){
    int k=quick[j];bool on=a!=null&&a.Type==1&&a.Codes.Length==1&&a.Codes[0]==k;
-   var b=Btn(c,"",23+j%3*133,425+j/3*55,127,49,()=>Set(Binding.Keys(new[]{k})),on?Tint:ButtonBg);
+   var b=Btn(c,functionKeys?names[j]:"",23+j%columns*step,425+j/columns*55,step-6,49,()=>Set(Binding.Keys(new[]{k})),on?Tint:ButtonBg,on?Mint:Light,null,14,null,functionKeys?Chord(k)+T(" · Назначьте эту клавишу в нужном приложении"," · Bind this key in your target app"):null);
+   if(functionKeys)continue;
    var p=(Canvas)b.Content;
    Txt(p,names[j],3,4,121,13,on?Mint:Light,true,true);
    Txt(p,Chord(k),3,24,121,12,on?Mint:Soft,false,true);
